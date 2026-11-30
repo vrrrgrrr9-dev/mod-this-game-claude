@@ -38,6 +38,9 @@ void   FREE_RValue__Pre(RValue *v);
 void   YYCreateString(RValue *v, const char *s);
 void   YYGML_Variable_GetValue(const RValue *inst, int var, int idx, RValue *out, bool a, bool b);
 void   YYGML_Variable_SetValue(const RValue *inst, int var, int idx, RValue *val);
+int    GV_Room(CInstance *inst, int idx, RValue *out);
+void   GV_RoomWidth(CInstance *inst, int idx, RValue *out);
+void   Variable_GetBuiltIn_Direct(CInstance *inst, int var, int idx, RValue *out);
 void   Variable_GetValue_Direct(CInstance *inst, int var, int idx, RValue *out, bool a, bool b);
 void   Variable_SetValue_Direct(CInstance *inst, int var, int idx, RValue *val);
 CInstance *YYGML_FindInstance(int id);
@@ -45,13 +48,21 @@ RValue *YYGML_CallLegacyFunction(CInstance *self, CInstance *other, RValue *ret,
 void   YYGML_draw_sprite_ext(CInstance *self, int spr, float img, float x, float y, float xs, float ys,
                              float rot, int col, float alpha);
 void   YYGML_draw_self(CInstance *self);
+void   YYGML_shader_reset(void);
+void   YYGML_draw_text_color(float x, float y, const char *text, int top_left, int top_right,
+                            int bottom_right, int bottom_left, float alpha);
 void   YYGML_draw_set_alpha(float a);
 void   YYGML_draw_set_colour(int c);
 void   YYGML_draw_rectangle(float x1, float y1, float x2, float y2, bool outline);
 
 void F_SpriteAdd(RValue *r, CInstance *s, CInstance *o, int n, RValue *a);
+void F_SpriteDelete(RValue *r, CInstance *s, CInstance *o, int n, RValue *a);
 void F_SpriteExists(RValue *r, CInstance *s, CInstance *o, int n, RValue *a);
-void F_AudioCreateStream(RValue *r, CInstance *s, CInstance *o, int n, RValue *a);
+void F_FileExists(RValue *r, CInstance *s, CInstance *o, int n, RValue *a);
+void F_BufferLoad(RValue *r, CInstance *s, CInstance *o, int n, RValue *a);
+void F_BufferGetSize(RValue *r, CInstance *s, CInstance *o, int n, RValue *a);
+void F_BufferDelete(RValue *r, CInstance *s, CInstance *o, int n, RValue *a);
+void F_AudioCreateBufferSound(RValue *r, CInstance *s, CInstance *o, int n, RValue *a);
 void F_AudioPlaySound(RValue *r, CInstance *s, CInstance *o, int n, RValue *a);
 void F_AudioStopSound(RValue *r, CInstance *s, CInstance *o, int n, RValue *a);
 void F_AudioIsPlaying(RValue *r, CInstance *s, CInstance *o, int n, RValue *a);
@@ -62,6 +73,13 @@ void F_InstanceNumber(RValue *r, CInstance *s, CInstance *o, int n, RValue *a);
 void F_InstanceFind(RValue *r, CInstance *s, CInstance *o, int n, RValue *a);
 void F_InstanceExists(RValue *r, CInstance *s, CInstance *o, int n, RValue *a);
 void F_ObjectSetSprite(RValue *r, CInstance *s, CInstance *o, int n, RValue *a);
+void F_ObjectIsAncestor(RValue *r, CInstance *s, CInstance *o, int n, RValue *a);
+void F_DrawRectangleExt(RValue *r, CInstance *s, CInstance *o, int n, RValue *a);
+void F_FileTextOpenRead(RValue *r, CInstance *s, CInstance *o, int n, RValue *a);
+void F_FileTextOpenWrite(RValue *r, CInstance *s, CInstance *o, int n, RValue *a);
+void F_FileTextReadReal(RValue *r, CInstance *s, CInstance *o, int n, RValue *a);
+void F_FileTextWriteReal(RValue *r, CInstance *s, CInstance *o, int n, RValue *a);
+void F_FileTextClose(RValue *r, CInstance *s, CInstance *o, int n, RValue *a);
 void F_DrawCircle(RValue *r, CInstance *s, CInstance *o, int n, RValue *a);
 void F_DrawLineWidth(RValue *r, CInstance *s, CInstance *o, int n, RValue *a);
 void F_ViewGetCamera(RValue *r, CInstance *s, CInstance *o, int n, RValue *a);
@@ -75,6 +93,7 @@ void F_LayerGetElementType(RValue *r, CInstance *s, CInstance *o, int n, RValue 
 void F_LayerSetVisible(RValue *r, CInstance *s, CInstance *o, int n, RValue *a);
 void F_PlaceMeeting(RValue *r, CInstance *s, CInstance *o, int n, RValue *a);
 void F_CollisionPoint(RValue *r, CInstance *s, CInstance *o, int n, RValue *a);
+void F_CollisionRectangle(RValue *r, CInstance *s, CInstance *o, int n, RValue *a);
 void F_DrawSpriteStretchedExt(RValue *r, CInstance *s, CInstance *o, int n, RValue *a);
 void F_LayerGetDepth(RValue *r, CInstance *s, CInstance *o, int n, RValue *a);
 void F_DrawSpritePartExt(RValue *r, CInstance *s, CInstance *o, int n, RValue *a);
@@ -88,6 +107,7 @@ RValue *gml_Script_scr_combo_normal(CInstance *s, CInstance *o, RValue *ret, int
 RValue *gml_Script_scr_char_charge_effect(CInstance *s, CInstance *o, RValue *ret, int argc, RValue **args);
 void gml_Object_o_parent_character_Create_0(CInstance *s, CInstance *o);
 void gml_Object_o_parent_character_Destroy_0(CInstance *s, CInstance *o);
+void gml_Object_o_plr_custom_Draw_0(CInstance *s, CInstance *o);
 
 extern CInstance *g_pGlobal;
 extern RValue g_undefinedRV;

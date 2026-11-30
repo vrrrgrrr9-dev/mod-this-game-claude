@@ -1,4 +1,4 @@
-"""Grey's runtime assets (sprite_add / audio_create_stream) -> gen/grey_assets.h, plus the moves."""
+"""Grey's runtime sprites and audio buffers -> gen/grey_assets.h, plus the moves."""
 import os, sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import fx
@@ -25,7 +25,7 @@ def header():
         o.append(f'    {{"grey_{n}.png", {k}, {ox}, {oy}}},')
     o.append('};')
     o.append('static const char k_grey_sounds[GS_COUNT][24] = {')
-    o += [f'    "grey_{n}.ogg",' for n in SOUNDS]
+    o += [f'    "grey_{n}.pcm",' for n in SOUNDS]
     o.append('};')
     import moonfall                              # the ragged melt front, for the shock ring
     o.append(moonfall.front_table_c())

@@ -1,4 +1,4 @@
-"""Single source of truth for Jeff's runtime assets (loaded with sprite_add / audio_create_stream).
+"""Single source of truth for Jeff's runtime sprites and audio buffers.
 
 Each sprite is a horizontal strip PNG in the APK's assets/ folder. Order matters: the C code
 uses the generated enum (gen/jeff_assets.h) as an index into the loaded-sprite table.  Body
@@ -17,7 +17,7 @@ SUN = [('js_sword', 6, 6, 10), ('js_shield', 8, 20, 20), ('js_fist', 8, 34, 30),
        ('hp_orb_p', 8, 32, 32), ('hp_nuke', 12, 80, 130), ('cin_ring', 8, 80, 28), ('cin_bg', 2, 0, 0), ('jd_glow', 1, 12, 12)]
 SPECIAL = [('sp_impact', 10, 48, 48), ('sp_dash', 6, 48, 40), ('cut_a', 12, 0, 0), ('cut_b', 12, 0, 0), ('cut_c', 12, 0, 0)]
 
-# custom sounds (file = jeff_<name>.ogg); the rest of Jeff's audio reuses the game's own sounds
+# custom sounds (file = jeff_<name>.pcm); the rest of Jeff's audio reuses the game's own sounds
 SOUNDS = ['crack1', 'crack2', 'crack3', 'ko', 'flame', 'meteor', 'hole', 'power', 'nuke']
 
 CUT_W, CUT_H = 320, 180     # cutscene panel size (scaled up to the GUI layer in game)
@@ -58,7 +58,7 @@ def header(assets):
     out.append('};')
     out.append('static const char k_sounds[S_COUNT][24] = {')
     for n in SOUNDS:
-        out.append(f'    "jeff_{n}.ogg",')
+        out.append(f'    "jeff_{n}.pcm",')
     out.append('};')
     # per frame: front fist, back fist, kicking foot (1x px from the feet, facing right), hot bits
     out.append(f'#define JEFF_BODY_N {len(fj["order"])}      /* body animations are A_0 .. JEFF_BODY_N-1 */')

@@ -1,9 +1,11 @@
 """INFERNO ARROW - Grey's bow ultimate: the art (all generated, registered into fx.SPRITES).
 
-* bow        - his glitch bow (the stance weapon): dark limbs, cyan edge, magenta glitch pixels, a taut string.
+* bow        - his glitch bow (the stance weapon): dark limbs, cyan edge, magenta glitch pixels, a taut string
+                (frames 4-7 without the string: in the cinematic the string is drawn pulled to his hand).
                 Drawn along +x from the grip at (28, 12); the limbs' tips sit on the archer's side (-y).
-* firebow    - the giant bow of fire for the close-up (sun-palette pixel flame, flickering), grip at (104, 224),
-                its tips curving back toward the archer (left), at (24, 14) and (24, 434).
+* firebow    - the giant bow of fire for the close-up (sun-palette pixel flame, flickering), as two limbs:
+  firebow_lo   upper (grip at (104, 224)) and lower (grip at (104, 8)); each is drawn rotated about the grip so
+                the bow bends with the draw. At rest the tips are 36 px behind the grip and 210 px above / below.
 * firetrail  - the arrow in flight: a long tapered streak of fire, hot head on the right (origin at the head).
 * speedring  - an anime speed ring: a broken white ellipse the arrow punches through.
 * ia_sky     - the sunset sky over the dusty plain: slate cloud bands lit orange from below, a hidden sun.
@@ -32,7 +34,11 @@ def _put(a, x, y, col, al=255):
 # --------------------------------------------------------------------------------------------
 # the stance bow and the giant fire bow
 # --------------------------------------------------------------------------------------------
-def bow(k, n=4, W=56, H=16, gx=28, gy=12):
+def bow(k, n=8, W=56, H=16, gx=28, gy=12):
+    """frames 0-3: strung (the stance); 4-7: the same without its string (INFERNO ARROW draws the string
+    itself, pulled back to his hand)"""
+    bare = k >= 4
+    k = k % 4
     a = _rgba(W, H)
     rng = random.Random(70 + k)
     ys = []
@@ -47,7 +53,7 @@ def bow(k, n=4, W=56, H=16, gx=28, gy=12):
     for y in range(int(ys[0]) - 1, int(ys[0]) + 1): _put(a, 0, y, WHITE)
     for y in range(int(ys[-1]) - 1, int(ys[-1]) + 1): _put(a, W - 1, y, WHITE)
     for x in range(1, W - 1):                                              # the string, tip to tip
-        _put(a, x, int(round(min(ys[0], ys[-1]))), (205, 215, 230), 210)
+        if not bare: _put(a, x, int(round(min(ys[0], ys[-1]))), (205, 215, 230), 210)
     for y in range(gy - 3, gy + 3):                                       # the grip: cyan wrap
         for x in range(gx - 2, gx + 2): _put(a, x, y, (30, 140, 160) if (x + y) % 2 else CYAN)
     for _ in range(4):                                                    # glitch pixels on the limbs
@@ -56,7 +62,7 @@ def bow(k, n=4, W=56, H=16, gx=28, gy=12):
     return Image.fromarray(a, 'RGBA')
 
 
-def firebow(k, n=6, W=128, H=448, gx=104, gy=224, tx=24):
+def firebow(k, n=6, W=128, H=448, gx=104, gy=224, tx=68):          # tips 36 px behind the grip: a real bow's depth
     flame.use_palette('sun')
     f = Flame(W, H, k, n, seed=81, speed=1.3, flow='up')
     X, Y = f.warp(3.0, 4.0)
@@ -76,6 +82,19 @@ def firebow(k, n=6, W=128, H=448, gx=104, gy=224, tx=24):
     im = f.finish(dark=0.35)
     flame.use_palette('blue')
     return im
+
+
+_FB = {}
+def _firebow_full(k):
+    if k not in _FB: _FB[k] = firebow(k)
+    return _FB[k]
+def firebow_up(k, n=6):
+    """the fire bow's upper limb, down to just past the grip (grip at (104, 224)): drawn rotated about the
+    grip by the draw's bend, the lower limb the other way, so the bow flexes smoothly at any draw"""
+    return _firebow_full(k).crop((0, 0, 128, 232))
+def firebow_lo(k, n=6):
+    """the lower limb, from just above the grip (grip at (104, 8))"""
+    return _firebow_full(k).crop((0, 216, 128, 448))
 
 
 def firetrail(k, n=6, W=256, H=48):
@@ -268,7 +287,7 @@ def ia_splash(k=0, n=1, W=224, H=128):
 
 
 SPRITES = {
-    'bow': (bow, 4, 28, 12), 'firebow': (firebow, 6, 104, 224), 'firetrail': (firetrail, 6, 240, 24),
+    'bow': (bow, 8, 28, 12), 'firebow': (firebow_up, 6, 104, 224), 'firebow_lo': (firebow_lo, 6, 104, 8), 'firetrail': (firetrail, 6, 240, 24),
     'speedring': (speedring, 4, 20, 56), 'ia_sky': (ia_sky, 1, 0, 0), 'ia_hills': (ia_hills, 1, 0, 0),
     'ia_top': (ia_top, 1, 0, 0), 'ia_crater': (ia_crater, 8, 96, 96), 'ia_cloud': (ia_cloud, 8, 96, 220),
     'ia_splash': (ia_splash, 1, 112, 120),

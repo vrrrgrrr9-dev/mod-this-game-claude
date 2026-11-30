@@ -2,15 +2,16 @@
 
 usage: python emu_test.py <patched libyoyo.so> <jeff.elf> <engine.ld>
 
-Every engine function the code calls is replaced by a Python stub that keeps a tiny model of
-instances / variables / sprites / layers. The tests drive: function-table registration, the
+The engine stubs keep a small model of instances, variables, sprites and layers. The tests
+run the original object, sprite and instance ID getters to preserve their return types.
+The tests drive: function-table registration, the
 character-menu hook, the select-list hook (offline + online), then Jeff (Create, both combos, both
 skills, Bone Breaker) and Black Holing Scyther (Create, both combo chains tick by tick with real
 alarm timing, crouch/air attacks, Event Horizon, Void Lance, SINGULARITY + the void stage).
 This can't prove the game will accept everything (that needs a phone), but it catches crashes,
 wrong arguments and logic slips in the native code.
 """
-import re, struct, subprocess, sys
+import math, re, struct, subprocess, sys
 from unicorn import Uc, UcError, UC_ARCH_ARM64, UC_MODE_ARM, UC_HOOK_CODE, UC_HOOK_MEM_INVALID
 from unicorn.arm64_const import *
 
@@ -100,8 +101,9 @@ def rv_write(a, val):
 class Inst:
     def __init__(self, obj, iid):
         self.obj, self.id = obj, iid
-        self.ptr = alloc(64)
+        self.ptr = alloc(0xc0)
         uc.mem_write(self.ptr, struct.pack('<Q', VTABLE))
+        uc.mem_write(self.ptr + 0xb4, struct.pack('<iii', iid, obj, -1))
         self.slots = {}           # var name -> slot addr (for vtable refs)
         self.arr = {}             # (var, idx) -> value
     def slot(self, var):
@@ -116,15 +118,17 @@ class Inst:
     def set(self, var, val, idx=None):
         if idx is not None and idx != -0x80000000:
             self.arr[(var, idx)] = val; return
+        if var == 'sprite_index':
+            uc.mem_write(self.ptr + 0xbc, struct.pack('<i', int(val)))
         rv_write(self.slot(var), val)
 
 insts = {}; by_ptr = {}
 next_id = [100001]
-CHARACTER_OBJS = {685, 686, 687, 523, 420}
+CHARACTER_OBJS = {420, 491, 523, 685, 686, 687, 688, 689, 690}
 def new_inst(obj):
     i = Inst(obj, next_id[0]); next_id[0] += 1
     insts[i.id] = i; by_ptr[i.ptr] = i
-    i.set('object_index', obj); i.set('x', 0); i.set('y', 0); i.set('depth', 0); i.set('image_xscale', 1)
+    i.set('object_index', obj); i.set('id', i.id); i.set('x', 0); i.set('y', 0); i.set('depth', 0); i.set('image_xscale', 1)
     return i
 
 # vtable: [2] read ref, [3] write ref -> stubs
@@ -136,6 +140,8 @@ glob = None
 def resolve(rv_addr):
     t, v = rv_read(rv_addr)
     if t == 'inst': return by_ptr.get(v)
+    if t == 'kind15' and v & 0xffffffff00000000 == INSTANCE_REF:
+        return insts.get(v & 0xffffffff)
     if t == 'num':
         if v >= 100000: return insts.get(int(v))
         lst = [i for i in insts.values() if i.obj == int(v)]
@@ -158,6 +164,7 @@ def args_pp(argc, ptr):
 
 sprites = {}; next_spr = [3000]; sounds = {}; next_snd = [900]
 state = dict(blend=0, func_table=None)
+blink_queries, legacy_placement = [], []
 
 def st_vref(_k):
     def f():
@@ -167,6 +174,7 @@ def st_vref(_k):
     return f
 def st_getvalue():
     inst = resolve(X(0)); var = VAR_ID[sW(1)]; idx = sW(2)
+    assert var != 'room_width', 'room_width was read through the generic instance accessor'
     if inst is None:
         rv_write(X(3), None); calls.append(('get_missing', var)); return
     v = inst.get(var, idx)
@@ -182,11 +190,54 @@ def st_setvalue(direct=False):
     return f
 def st_getdirect():
     inst = by_ptr.get(X(0)); var = VAR_ID[sW(1)]; rv_write(X(3), inst.get(var, sW(2)))
+
+NATIVE_REFERENCE_GETTERS = {'id': 0xe950dc, 'object_index': 0xe95230, 'sprite_index': 0xe95388}
+
+def st_builtin_get():
+    inst = by_ptr[X(0)]
+    var = VAR_ID[sW(1)]
+    if var in NATIVE_REFERENCE_GETTERS:
+        index, out = X(2), X(3)
+        uc.reg_write(UC_ARM64_REG_X1, index)
+        uc.reg_write(UC_ARM64_REG_X2, out)
+        return BASE + NATIVE_REFERENCE_GETTERS[var]
+    if state.get('invalid_blink_bbox') and var == 'bbox_left':
+        uc.mem_write(X(3), struct.pack('<QII', 0, 0, 0xffffff))
+        return
+    bounds = {'bbox_left': ('x', -10), 'bbox_right': ('x', 10),
+              'bbox_top': ('y', -52), 'bbox_bottom': ('y', 0)}
+    if var in bounds:
+        axis, offset = bounds[var]
+        value = math.floor(inst.get(axis)) + offset
+    else:
+        value = inst.get(var, sW(2))
+    rv_write(X(3), value)
+def st_room_width():
+    rv_write(X(2), state.get('blink_width', 1280))
+def st_place_meeting():
+    legacy_placement.append(X(1))
+    rv_write(X(0), 0)
+def st_collision_rectangle():
+    assert W(3) == 7 and X(1) == X(2)
+    l, t, r, b, solid, precise, notme = (v for _, v in args_rv(7, X(4)))
+    assert solid == 425 and precise and notme
+    assert 0 <= l < r < state.get('blink_width', 1280) and t < b
+    floor = (0, 300, 1280, 380)
+    solids = [floor, *state.get('blink_solids', ())]
+    hit = any(l <= x2 and r >= x1 and t <= y2 and b >= y1 for x1, y1, x2, y2 in solids)
+    blink_queries.append((l, t, r, b, hit))
+    write_ref(X(0), 0x0400000100000000, 190001 if hit else -4)
 def st_bool(): t, v = rv_read(X(0)); ret_x(1 if (t == 'num' and v > 0.5) else 0)
-def st_real(): t, v = rv_read(X(0)); ret_d(v if t == 'num' else 0.0)
+def st_real():
+    t, v = rv_read(X(0))
+    assert t != 'kind16777215', 'the runner raises an error when converting an invalid built-in value'
+    ret_d(v if t == 'num' else 0.0)
 def st_int32():
     t, v = rv_read(X(0))
-    ret_x(int(v) & 0xffffffff if t == 'num' else (by_ptr[v].id if t == 'inst' else 0))
+    if t in ('num', 'kind15'):
+        ret_x(int(v) & 0xffffffff)
+    else:
+        ret_x(by_ptr[v].id if t == 'inst' else 0)
 def st_free(): pass
 def st_create_string():
     s = cstr(X(1)); rv_write(X(0), ('str', s))
@@ -194,9 +245,58 @@ def st_find(): i = insts.get(sW(0)); ret_x(i.ptr if i else 0)
 def st_sprite_add():
     a = args_rv(W(3), X(4)); sid = next_spr[0]; next_spr[0] += 1
     sprites[sid] = (a[0][1], int(a[1][1]), int(a[4][1]), int(a[5][1])); rv_write(X(0), sid)
+
+buffers, audio_faults = {}, {}
+buffer_loads, deleted_buffers = [], []
+BUFFER_REF, SOUND_REF = 0x0800000100000000, 0x0100000200000000
+SPRITE_REF, ROOM_REF = 0x0100000100000000, 0x0100000300000000
+INSTANCE_REF = 0x0400000100000000
+def write_ref(ptr, tag, index):
+    uc.mem_write(ptr, struct.pack('<QII', tag | (index & 0xffffffff), 0, 15))
+def buffer_arg():
+    kind, ref = rv_read(X(4))
+    assert kind == 'kind15' and ref & 0xffffffff00000000 == BUFFER_REF
+    return ref & 0xffffffff
+def st_file_exists():
+    _, name = rv_read(X(4))
+    rv_write(X(0), name.endswith('.pcm') and audio_faults.get(name) != 'missing')
+def st_buffer_load():
+    _, name = rv_read(X(4))
+    assert name.endswith('.pcm') and audio_faults.get(name) != 'missing'
+    index = len(buffer_loads)
+    buffer_loads.append(name)
+    buffers[index] = name, 11 if audio_faults.get(name) == 'invalid_size' else 88200
+    write_ref(X(0), BUFFER_REF, index)
+def st_buffer_size():
+    rv_write(X(0), buffers[buffer_arg()][1])
+def st_buffer_delete():
+    name, _ = buffers.pop(buffer_arg())
+    deleted_buffers.append(name)
+    rv_write(X(0), None)
+def st_buffer_sound():
+    assert W(3) == 6
+    name, size = buffers[buffer_arg()]
+    assert size > 0 and size % 2 == 0
+    assert [value for _, value in args_rv(6, X(4))[1:]] == [4, 44100, 0, size, 0]
+    if audio_faults.get(name) == 'create_failed':
+        write_ref(X(0), SOUND_REF, -1)
+        return
+    sid = next_snd[0]
+    next_snd[0] += 1
+    sounds[sid] = name
+    write_ref(X(0), SOUND_REF, sid)
 def st_stream():
-    a = args_rv(1, X(4)); sid = next_snd[0]; next_snd[0] += 1; sounds[sid] = a[0][1]; rv_write(X(0), sid)
-def st_play(): a = args_rv(W(3), X(4)); calls.append(('play', a[0][1])); rv_write(X(0), 77)
+    raise AssertionError('a fighter tried to create a streamed sound')
+voices, pitched_effects, buffered_plays = {}, [], []
+def st_play():
+    a = args_rv(W(3), X(4)); calls.append(('play', a[0][1]))
+    v = 1000 + len(voices); voices[v] = a[0][1]              # every voice its own id, so a pitch change can be traced
+    if a[0][1] in sounds: buffered_plays.append(sounds[a[0][1]])
+    rv_write(X(0), v)
+def st_pitch():
+    a = args_rv(2, X(4)); snd = voices.get(int(a[0][1]) if a[0][0] == 'num' else -1)
+    if snd in sounds: pitched_effects.append((sounds[snd], a[1][1]))
+    rv_write(X(0), None)
 def st_noop_ret(): rv_write(X(0), None) if X(0) else None
 def st_blend():
     a = args_rv(1, X(4))
@@ -213,7 +313,11 @@ def st_inum():
 def st_ifind():
     a = args_rv(2, X(4)); obj, k = int(a[0][1]), int(a[1][1])
     lst = [i for i in insts.values() if (i.obj == obj or (obj == 420 and i.obj in CHARACTER_OBJS))]
-    rv_write(X(0), lst[k].id if k < len(lst) else -4)
+    iid = lst[k].id if k < len(lst) else -4
+    if state.get('typed_instance_find'):
+        write_ref(X(0), INSTANCE_REF, iid)
+    else:
+        rv_write(X(0), iid)
 def st_iexists():
     a = args_rv(1, X(4)); t, v = a[0]
     ok = (t == 'num' and int(v) in insts) or (t == 'inst' and v in by_ptr)
@@ -221,7 +325,7 @@ def st_iexists():
 def st_draw_ext():
     spr = sW(1)
     if spr not in sprites: calls.append(('BAD_SPRITE_DRAW', spr))
-    calls.append(('draw', spr, round(S(0), 2), state['blend'], round(S(3), 2), round(S(6), 3)))
+    calls.append(('draw', spr, round(S(0), 2), state['blend'], round(S(3), 2), round(S(6), 3), S(1), S(2), S(4), S(5), sW(2)))   # + x, y, ys, rot, col
 def st_draw_self():
     i = by_ptr.get(X(0))
     calls.append(('draw_self', int(i.get('sprite_index')) if i and isinstance(i.get('sprite_index'), (int, float)) else None))
@@ -294,12 +398,18 @@ STUB = {
     'BOOL_RValue': st_bool, 'REAL_RValue_Ex': st_real, 'INT32_RValue': st_int32, 'FREE_RValue__Pre': st_free,
     'YYCreateString': st_create_string, 'YYGML_Variable_GetValue': st_getvalue,
     'YYGML_Variable_SetValue': st_setvalue(False), 'Variable_SetValue_Direct': st_setvalue(True),
-    'Variable_GetValue_Direct': st_getdirect, 'YYGML_FindInstance': st_find,
+    'GV_Room': lambda: write_ref(X(2), ROOM_REF, state.get('test_room', 0)),
+    'GV_RoomWidth': st_room_width, 'Variable_GetBuiltIn_Direct': st_builtin_get, 'Variable_GetValue_Direct': st_getdirect,
+    'YYGML_FindInstance': st_find,
     'YYGML_CallLegacyFunction': st_legacy, 'YYGML_draw_sprite_ext': st_draw_ext, 'YYGML_draw_self': st_draw_self,
+    'YYGML_shader_reset': lambda: calls.append(('shader_reset',)),
+    'YYGML_draw_text_color': lambda: calls.append(('text_color', cstr(X(0)))),
     'YYGML_draw_set_alpha': lambda: None, 'YYGML_draw_set_colour': lambda: calls.append(('colour', W(0))),
     'YYGML_draw_rectangle': lambda: calls.append(('rect', round(S(0)), round(S(1)), round(S(2)), round(S(3)))),
     'F_SpriteAdd': st_sprite_add, 'F_SpriteExists': st_noop_ret, 'F_AudioCreateStream': st_stream,
-    'F_AudioPlaySound': st_play, 'F_AudioStopSound': st_noop_ret, 'F_AudioSoundPitch': st_noop_ret,
+    'F_FileExists': st_file_exists, 'F_BufferLoad': st_buffer_load, 'F_BufferGetSize': st_buffer_size,
+    'F_BufferDelete': st_buffer_delete, 'F_AudioCreateBufferSound': st_buffer_sound,
+    'F_AudioPlaySound': st_play, 'F_AudioStopSound': st_noop_ret, 'F_AudioSoundPitch': st_pitch,
     'F_GPUSetBlendMode': st_blend, 'F_InstanceCreateDepth': st_icreate, 'F_InstanceNumber': st_inum,
     'F_InstanceFind': st_ifind, 'F_InstanceExists': st_iexists, 'F_ObjectSetSprite': st_objspr,
     'F_DrawCircle': st_noop_ret, 'F_DrawLineWidth': st_noop_ret,
@@ -312,7 +422,8 @@ STUB = {
     'F_ViewGetCamera': st_cam(3.0), 'F_CameraGetViewX': st_cam(100.0), 'F_CameraGetViewY': st_cam(50.0),
     'F_CameraGetViewWidth': st_cam(600.0), 'F_CameraGetViewHeight': st_cam(300.0),
     'F_LayerGetAll': st_layer_all, 'F_LayerGetAllElements': st_layer_elems, 'F_LayerGetElementType': st_eltype,
-    'F_LayerSetVisible': st_layer_vis, 'F_PlaceMeeting': st_cam(0.0), 'F_CollisionPoint': st_cam(0.0),
+    'F_LayerSetVisible': st_layer_vis, 'F_PlaceMeeting': st_place_meeting,
+    'F_CollisionPoint': st_cam(0.0), 'F_CollisionRectangle': st_collision_rectangle,
     'F_DrawSpriteStretchedExt': st_stretched,
     'F_AudioIsPlaying': st_cam(0.0),
     'F_LayerGetDepth': st_layer_depth, 'F_DrawSpritePartExt': st_part, 'F_DrawSpritePos': st_spritepos,
@@ -327,8 +438,8 @@ def on_code(u, addr, size, _):
     if f is None:
         if addr == RET_MAGIC: u.emu_stop()
         return
-    f()
-    u.reg_write(UC_ARM64_REG_PC, u.reg_read(UC_ARM64_REG_LR))
+    next_pc = f()
+    u.reg_write(UC_ARM64_REG_PC, u.reg_read(UC_ARM64_REG_LR) if next_pc is None else next_pc)
 uc.hook_add(UC_HOOK_CODE, on_code, begin=BASE, end=BASE + 0x4000000)
 uc.hook_add(UC_HOOK_CODE, on_code, begin=STUBS, end=STUBS + 0x10000)
 uc.hook_add(UC_HOOK_CODE, on_code, begin=RET_MAGIC, end=RET_MAGIC + 4)
@@ -344,6 +455,8 @@ uc.mem_write(BASE + ENG['g_pGlobal'], struct.pack('<Q', glob.ptr))
 def call(fn, *args, fargs=()):
     for i, a in enumerate(args):
         uc.reg_write(UC_ARM64_REG_X0 + i, a)
+    for i, a in enumerate(fargs):
+        uc.reg_write(UC_ARM64_REG_S0 + i, struct.unpack('<I', struct.pack('<f', a))[0])
     uc.reg_write(UC_ARM64_REG_SP, STACK + STACK_SZ - 0x100)
     uc.reg_write(UC_ARM64_REG_LR, RET_MAGIC)
     uc.reg_write(UC_ARM64_REG_X18, 0)
@@ -355,12 +468,17 @@ def check(cond, msg):
     print(('  ok   ' if cond else '  FAIL ') + msg)
     if not cond: fails.append(msg)
 
+def no_form():
+    ret_x(0)
+    uc.reg_write(UC_ARM64_REG_X1, 5 << 32)
+HOOKS[BASE + J['coco_named_value']] = no_form
+
 # ============================== tests =========================================================
 print('[1] function table registration')
 vars_ = alloc(0x40); uc.mem_write(vars_ + 0x14, struct.pack('<i', 0xe41))
 call('jeff_initllvm', vars_)
 n, = struct.unpack('<i', rd(vars_ + 0x14, 4)); tbl = u64(vars_ + 0x28)
-check(n == 0xe82, f'count 0xe65 -> {n:#x} (8 Jeff + 9 Scyther + 9 Grey + 3 custom-character bow)')
+check(n == 0xe8e, f'count 0xe65 -> {n:#x} (41 added callbacks)')
 check(tbl == BASE + J['g_funcs'] if 'g_funcs' in J else tbl != state['func_table'], 'table pointer moved to Jeff table')
 exp = ['Create_0', 'Step_0', 'Draw_0', 'Draw_64', 'Destroy_0', 'Alarm_0', 'Alarm_2', 'Alarm_3']
 for k, e in enumerate(exp):
@@ -377,6 +495,10 @@ for k, e in enumerate(gexp):
 for k, e in enumerate(('cust_step', 'cust_draw', 'cust_draw_gui')):
     nm, fn, gs = struct.unpack('<QQQ', rd(tbl + 24 * (0xe7f + k), 24))
     check(fn == BASE + J[e] and cstr(nm).startswith('gml_Object_o_plr_custom_'), f'entry {0xe7f + k:#x} = {cstr(nm)}')
+for k, name in enumerate(('zombie_create', 'zombie_step', 'zombie_draw', 'zombie_face',
+                          'zombie_attack', 'zombie_finish_attack', 'cust_destroy')):
+    nm, fn, gs = struct.unpack('<QQQ', rd(tbl + 24 * (0xe82 + k), 24))
+    check(fn == BASE + J[name], f'entry {0xe82 + k:#x} = {cstr(nm)}')
 nm, fn, gs = struct.unpack('<QQQ', rd(tbl + 24 * 0xe64, 24))
 check(nm == 0x1000 + 0xe64 and fn == 0x2000 + 0xe64, 'mod entries copied')
 
@@ -401,11 +523,12 @@ glob.set('chars_num', 3)
 glob.slots['char'] = alloc(16); uc.mem_write(glob.slots['char'], struct.pack('<QII', 0x5678, 0, ARRAY))
 for i, v in enumerate([12, 5, 9], 1): glob.arr[('charord', i)] = v
 call('jeff_charsel_ext', menu.ptr)
-check([glob.arr.get(('charord', i)) for i in range(1, 7)] == [1005, 1006, 1007, 12, 5, 9], f"charord = {[glob.arr.get(('charord', i)) for i in range(1, 7)]}")
-check(glob.get('chars_num') == 6, 'chars_num 3 -> 6')
-check(all(glob.arr.get(('char', c)) == 1 for c in (1005, 1006, 1007)), 'global.char[1005..1007] = 1 (owned)')
+check([glob.arr.get(('charord', i)) for i in range(1, 10)] == [1005, 1006, 1007, 1008, 1009, 1011, 12, 5, 9],
+      'all six additional fighters appear at the front of the roster')
+check(glob.get('chars_num') == 9, 'chars_num 3 -> 9')
+check(all(glob.arr.get(('char', c)) == 1 for c in (1005, 1006, 1007, 1008, 1009, 1011)), 'global.char[1005..1011] = 1 (owned)')
 call('jeff_charsel_ext', menu.ptr)
-check(glob.get('chars_num') == 6, 'second rebuild does not add them twice')
+check(glob.get('chars_num') == 9, 'second rebuild does not add them twice')
 
 print('[3b] online character select (global.game_gm == 2): Jeff, Scyther and Grey stay out')
 glob.set('game_gm', 2.0)
@@ -428,17 +551,17 @@ check(glob.arr.get(('game_plrchar', 2)) == -1, 'leftover Grey pick cleared too')
 glob.arr[('game_plrchar', 2)] = 523
 glob.set('game_gm', 1.0)
 call('jeff_charsel_ext', menu.ptr)
-check([glob.arr.get(('charord', i)) for i in (1, 2, 3)] == [1005, 1006, 1007] and glob.get('chars_num') == 6,
-      'back offline (game_gm 1): all three listed again')
+check([glob.arr.get(('charord', i)) for i in (1, 2, 3)] == [1005, 1006, 1007] and glob.get('chars_num') == 9,
+      'back offline (game_gm 1): all six listed again')
 
 print('[3c] cheats: local fights only (global.game_gm == 2 turns them all off)')
 CHEAT_WORD = BASE + 0x3060000
 def cheat_word(): return struct.unpack('<I', uc.mem_read(CHEAT_WORD, 4))[0]
-def call_at(va, *args):
+def call_at(va, *args, stop=None):
     for i, a in enumerate(args): uc.reg_write(UC_ARM64_REG_X0 + i, a)
     uc.reg_write(UC_ARM64_REG_SP, STACK + STACK_SZ - 0x100); uc.reg_write(UC_ARM64_REG_LR, RET_MAGIC)
     uc.reg_write(UC_ARM64_REG_X18, 0)
-    uc.emu_start(BASE + va, RET_MAGIC, count=5_000_000)
+    uc.emu_start(BASE + va, RET_MAGIC if stop is None else BASE + stop, count=5_000_000)
 def branch_at(va):
     w = struct.unpack('<I', uc.mem_read(BASE + va, 4))[0]
     imm = w & 0x3ffffff
@@ -860,6 +983,8 @@ for t in range(1, 60):
 hit_t = [t for t, k in events if k == 'hit']
 check(len(hit_t) == 1 and 18 <= hit_t[0] <= 24, f'one hit, on the slam (frames {hit_t})')
 check(not [t for t, k in events if t > 30], f'nothing fires after the slam settles (events {[e for e in events if e[0] > 30]})')
+check({'scyther_slash.pcm', 'scyther_rip.pcm'} <= {sounds.get(c[1]) for c in calls if c[0] == 'play'},
+      'Event Horizon Cleave plays its slash and tear from PCM buffers')
 
 print('[14] Scyther combo B: Crescent Throw -> Spur Vault -> Phase Step -> Dimensional Stitch -> Singular Rend')
 scy.set('x', 400); scy.set('image_xscale', 1); foe.set('x', 470)
@@ -867,11 +992,14 @@ sides = set()
 def side():
     if scy.get('sprite_index') == next(k for k, v in sprites.items() if v[0] == 'scyther_phase.png'):
         sides.add('right' if scy.get('x') > foe.get('x') else 'left')
+probe_start, legacy_start = len(blink_queries), len(legacy_placement)
 shown = run_chain(50, 360, track=side)
 check([s_ for s_ in shown if s_ in COMBO_B] == COMBO_B, f'steps shown: {shown}')
 d = drawn_names()
 check('scyther_disc.png' in d, 'thrown scythe drawn as a spinning disc')
 check(sides == {'left', 'right'}, f'Phase Step blinks through him to both sides: {sorted(sides)}')
+check(len(blink_queries) - probe_start == 4 and len(legacy_placement) == legacy_start,
+      'Phase Step and Singular Rend query terrain without temporarily moving Scyther')
 hits = [c for c in calls if c[0] == 'instance_create' and c[1] == 224]
 check(len(hits) >= 14, f'hitboxes: {len(hits)}')
 check(sc_ctrl.get('is_attacking') == 0, 'combo B ends cleanly')
@@ -1005,7 +1133,7 @@ call('jeff_get_char', menu.ptr, menu.ptr, ret, 1, argv)
 check(menu.get('char_name') == 'Grey' and menu.get('char_obj') == 687, 'name / object 687')
 check(sprites.get(menu.get('char_face'), ('',))[0] == 'grey_face.png', 'portrait card = grey_face.png')
 ngr = len(sprites) - nspr
-check(ngr == 60 and sum(1 for v in sounds.values() if str(v).startswith('grey_')) == 4, f'loaded {ngr} Grey sprites, 4 sounds')
+check(ngr == 61 and sum(1 for v in sounds.values() if str(v).startswith('grey_')) == 4, f'loaded {ngr} Grey sprites, 4 sounds')
 check(any(c[0] == 'object_set_sprite' and c[1] == 687 for c in calls), 'object_set_sprite(o_grey, preview)')
 
 print('[23] Grey: create + alarm0')
@@ -1240,6 +1368,7 @@ gr_ctrl.set('key_defend', 0); gr_ctrl.set('keyp_special', 0)
 check(gr_ctrl.get('plr_energy') == 0 and gr_ctrl.get('can_gethurt') == 0, 'bar spent, untouchable')
 first_new = next_id[0]
 seen, ph, hits, hit_t, bad, maxd, maxb, end_t = set(), {}, [], -1, False, 0, 0, -1
+rig_len, hand_gap = [], []
 PH = (('closeup', (40, 120)), ('flight', (136, 176)), ('flash', (178, 186)), ('top', (188, 236)), ('spike', (238, 248)),
       ('cloud', (250, 316)), ('after', (320, 378)))
 for t in range(1, 401):
@@ -1256,6 +1385,21 @@ for t in range(1, 401):
     maxd = max(maxd, sum(1 for c in calls if c[0] in ('draw', 'stretched', 'part', 'prim_end')))
     maxb = max(maxb, sum(1 for c in calls if c[0] == 'blend_switch'))
     if end_t < 0 and gr_ctrl.get('can_gethurt') == 1: end_t = t
+    if 2 <= t < 24 or 50 <= t < 120:                     # the rig: rebuild the line segments' ends
+        shape = [c for c in calls if c[0] == 'draw' and c[1] in sprites and sprites[c[1]][0] == 'grey_shape.png' and len(c) > 10]
+        def ends(c):                                     # (seg: width 2w, length len + w)
+            w = c[8] * 32 / 2
+            L, a = (c[4] * 32 - w) / 2, math.radians(-c[9])
+            return (c[6] - math.cos(a) * L, c[7] - math.sin(a) * L), (c[6] + math.cos(a) * L, c[7] + math.sin(a) * L)
+        if t < 24:                                       # the world: the string (0.8 px) runs to the hand's joint cap
+            strs = [ends(c) for c in shape if c[2] == 0 and abs(c[8] * 32 / 2 - 0.8) < 0.02 and c[10] == 215 + 225 * 256 + 240 * 65536]
+            caps = [(c[6], c[7]) for c in shape if c[2] == 1]
+            if len(strs) == 2 and caps:
+                nk = strs[0][1]
+                hand_gap.append(min(math.hypot(nk[0] - x_, nk[1] - y_) for x_, y_ in caps))
+        else:                                            # the close-up: the arrow shaft (C_LINE, gh * 0.011 thick)
+            sh = [c for c in shape if c[2] == 0 and c[10] == 10 + 10 * 256 + 14 * 65536 and abs(c[8] * 32 / 2 - 720 * 0.011) < 0.05]
+            if sh: rig_len.append(sh[0][4] * 32 - sh[0][8] * 32 / 2)
 hb = [i for i in insts.values() if i.obj == 224 and i.id >= first_new]
 check(len(hits) == 1 and 316 <= hit_t <= 320, f'one blow, back on the ground: {len(hits)} hits at frame {hit_t}')
 check(hb and hb[0].get('can_defend') == 0 and hb[0].get('can_knock') == 1 and hb[0].get('vforce') <= -10,
@@ -1271,6 +1415,9 @@ check('grey_earth.png' not in seen, 'not MOONFALL')
 check(not bad, 'no invalid draws or primitives')
 check(maxd < 1400 and maxb <= 24, f'draws / blend switches per frame bounded (max {maxd} / {maxb})')
 check(379 <= end_t <= 381, f'the cinematic lasts 380 frames (over at frame {end_t})')
+check(len(hand_gap) > 10 and max(hand_gap) < 0.5, f'in the world the string runs to his hand ({len(hand_gap)} frames, max gap {max(hand_gap or [9]):.2f} px)')
+check(len(rig_len) > 30 and max(rig_len) / min(rig_len) < 1.09 and all(abs(a_ - b_) / a_ < 0.012 for a_, b_ in zip(rig_len, rig_len[1:])),
+      f'the arrow slides back with the hand at one length (only the slow push-in: {min(rig_len or [1]):.0f}..{max(rig_len or [1]):.0f} px)')
 calls.clear()
 shield_tap(); shield_tap()
 for _ in range(12): gtick(press_next=False)
@@ -1301,7 +1448,7 @@ def ctick(gui=True):
 calls.clear(); ctick()
 check(any(c[0] == 'custom_step' for c in calls) and any(c[0] == 'custom_draw' for c in calls), 'the game\'s own step and draw still run')
 cu_ctrl.set('key_defend', 1); cu_ctrl.set('keyp_special', 1); calls.clear(); ctick()
-check(cu_ctrl.get('plr_energy') == 100 and any(c[0] == 'custom_step' for c in calls), 'another weapon: shield + skill left to the game')
+check(cu_ctrl.get('plr_energy') == 100 and any(c[0] == 'custom_step' for c in calls), 'CPU and other controllers retain their ordinary non-bow special')
 cust.set('img_wp', 62); glob.set('game_gm', 2); calls.clear(); ctick()
 check(cu_ctrl.get('plr_energy') == 100 and any(c[0] == 'custom_step' for c in calls), 'online / LAN: the game\'s own move (no desync for a phone without the mod)')
 glob.set('game_gm', 0); calls.clear(); ctick()
@@ -1322,6 +1469,63 @@ check(len(layers) >= 14, f'the close-up draws the character itself, layer by lay
 check(not bad, 'no invalid draws')
 check(held, 'the opponent held until the blow')
 check(own >= 1 and cu_ctrl.get('can_gethurt') == 1 and cust.get('depth') == 0, f'the game\'s step back afterwards, depth restored ({own} steps after)')
+
+print('[28e] Weapon cinematics for the equipped Creator weapon')
+sprites[1342] = ('s_plr_custom_stand_wp', 65, 44, 76)
+cu_ctrl.set('plr_controller', 1)
+for weapon, title, expected_hits in (
+    (5, 'Horizon Cleave', 1), (13, 'Crosscut Rush', 2), (60, 'Faultline Smash', 1),
+    (37, 'Spiral Snare', 1), (54, 'Piercing Volley', 2), (61, 'Arcane Descent', 1),
+    (41, 'Bulwark Breaker', 1), (8, 'Comet Thrust', 1),
+):
+    cust.set('img_wp', weapon)
+    cust.set('image_speed', 0.31)
+    cu_ctrl.set('is_attacking', 0)
+    cu_ctrl.set('can_gethurt', 1)
+    cu_ctrl.set('plr_energy', 100)
+    cu_ctrl.set('keyp_special', 1)
+    cu_ctrl.set('key_defend', 1)
+    calls.clear()
+    ctick()
+    check(cu_ctrl.get('plr_energy') == 0 and cu_ctrl.get('can_gethurt') == 0,
+          f'{title} spends the full mana bar and starts the cutscene')
+    hitboxes, caption, shape = [], False, False
+    for _ in range(78):
+        calls.clear()
+        ctick()
+        hitboxes += [c for c in calls if c[0:2] == ('instance_create', 224)]
+        caption |= ('text_color', title) in calls
+        shape |= any(c[0:3] == ('draw', 1342, weapon) for c in calls)
+    check(caption and shape and len(hitboxes) == expected_hits and cust.get('depth') == 0 and
+          cu_ctrl.get('can_gethurt') == 1 and cu_ctrl.get('is_attacking') == 0,
+          f'{title} shows the equipped weapon, creates {expected_hits} hitbox(es), and restores combat state')
+cu_ctrl.set('plr_energy', 100)
+cu_ctrl.set('keyp_special', 1)
+glob.set('game_gm', 2)
+calls.clear(); ctick()
+check(cu_ctrl.get('plr_energy') == 100 and ('custom_step',) in calls,
+      'online uses the native special with the same equipped weapon')
+glob.set('game_gm', 0)
+ctick()
+glob.set('game_freeze', 1)
+ctick()
+check(cust.get('depth') == 0 and cu_ctrl.get('is_attacking') == 0 and cu_ctrl.get('can_gethurt') == 1,
+      'a paused cutscene releases its controller and draw depth')
+glob.set('game_freeze', 0)
+for weapon in (5, 62):
+    calls.clear()
+    cust.set('img_wp', weapon)
+    cu_ctrl.set('key_defend', 1)
+    cu_ctrl.set('keyp_special', 1)
+    cu_ctrl.set('plr_energy', 100)
+    cu_ctrl.set('can_gethurt', 1)
+    cu_ctrl.set('is_attacking', 0)
+    ctick()
+    check(cu_ctrl.get('can_gethurt') == 0, 'the cinematic pauses ordinary damage')
+    call('cust_destroy', cust.ptr, cust.ptr)
+    check(cu_ctrl.get('can_gethurt') == 1 and cu_ctrl.get('is_attacking') == 0 and ('parent_destroy',) in calls,
+          f'weapon {weapon} releases the surviving controller when its fighter is destroyed')
+cu_ctrl.set('key_defend', 0)
 
 print('[29] Grey as the CPU: MOONFALL with a full bar')
 gr_ctrl.set('plr_controller', 2); gr_ctrl.set('keyp_special', 1); gr_ctrl.set('plr_energy', 100)
@@ -1391,9 +1595,752 @@ for i, v in saved: i.set('is_dead', v)
 for _ in range(10): calls.clear(); gtick(press_next=False)
 check('grey_sword.png' not in drawn_names_g(), 'a new round (opponent back up): the victory ends')
 
+print('[30e] Fatal Glitch blinks on the Training floor')
+grey.set('x', 400); grey.set('image_xscale', 1); gfoe.set('x', 455)
+start_audio = len(buffered_plays)
+probe_start, legacy_start = len(blink_queries), len(legacy_placement)
+_, _, xs = grun(5, press=False)
+check('grey_glitch.pcm' in buffered_plays[start_audio:], 'Fatal Glitch plays its sound from a PCM buffer')
+check(any(x > 455 and f < 0 for x, f in xs) and len(blink_queries) == probe_start + 1 and
+      len(legacy_placement) == legacy_start, 'Fatal Glitch clears the floor and uses a world-space collision check')
+
+print('[30f] Fatal Glitch blocked by a wall or the edge of the room')
+state['blink_solids'] = ((470, 200, 510, 301),)
+grey.set('x', 400); grey.set('image_xscale', 1)
+_, _, wall = grun(5, press=False)
+check(all(x < 455 and f > 0 for x, f in wall) and blink_queries[-1][-1],
+      'a solid destination blocks the blink without flipping Grey')
+state.pop('blink_solids')
+state['blink_width'] = 480
+grey.set('x', 400); grey.set('image_xscale', 1)
+probe_start = len(blink_queries)
+_, _, edge = grun(5, press=False)
+check(all(x < 455 and f > 0 for x, f in edge) and len(blink_queries) == probe_start,
+      'an out-of-room destination is rejected before querying the engine')
+state.pop('blink_width')
+state['invalid_blink_bbox'] = True
+grey.set('x', 400); grey.set('image_xscale', 1)
+probe_start = len(blink_queries)
+_, _, invalid = grun(5, press=False)
+check(all(x < 455 and f > 0 for x, f in invalid) and len(blink_queries) == probe_start,
+      'an invalid built-in collision bound is rejected before querying the engine')
+state.pop('invalid_blink_bbox')
+
 print('[31] Grey destroy')
 calls.clear(); call('gml_Object_o_grey_Destroy_0', grey.ptr, grey.ptr)
 check(('parent_destroy',) in calls, 'parent destroy called')
+
+print('[32] buffered audio')
+check(len(buffers) == len(sounds) == 21 and not deleted_buffers,
+      'all 21 original effects loaded once and their PCM buffers stayed alive')
+check(len(buffered_plays) > 20 and not pitched_effects,
+      f'{len(buffered_plays)} buffered plays at recorded pitch')
+audio_faults.update({'grey_glitch.pcm': 'missing', 'grey_clone.pcm': 'invalid_size',
+                     'grey_ice.pcm': 'create_failed'})
+uc.mem_write(BASE + J['g_grey_loaded'], struct.pack('<i', 0))
+call('grey_load_assets', menu.ptr)
+effects = struct.unpack('<4i', rd(BASE + J['g_grey_snd'], 16))
+check(effects[:3] == (203, 467, 177) and sounds.get(effects[3]) == 'grey_crash.pcm',
+      'missing, malformed and rejected effects fall back to the original sound bank')
+check(deleted_buffers == ['grey_clone.pcm', 'grey_ice.pcm'],
+      'only failed allocations are released')
+
+print('[33] combat with live player controllers')
+glob.set('game_gm', 1)
+glob.set('game_freeze', 0)
+match = new_inst(28)
+match.set('match_over', 0)
+state['typed_instance_find'] = True
+call_at(0x3055e50, 0, 0, 1)
+human = new_inst(431)
+cpu = new_inst(431)
+for controller, role, team in [(human, 1, 10), (cpu, 2, 11)]:
+    for var, value in dict(plr_hp=900, plr_controller=role, plr_team=team, plr_energy=14,
+                           plr_maxenergy=100, can_gethurt=1, can_attack=1, plr_dmg=40).items():
+        controller.set(var, value)
+body = new_inst(491)
+bot = new_inst(523)
+body.set('parent', human.id)
+bot.set('parent', cpu.id)
+bot.set('x', 70)
+target = alloc(16)
+mask = new_inst(413)
+mask.set('obj_parent', human.id)
+mask_arg = alloc(16)
+rv_write(mask_arg, mask.id)
+hit_args = alloc(16)
+uc.mem_write(hit_args, struct.pack('<QQ', mask_arg, target))
+hit_return = alloc(16)
+rv_write(hit_return, None)
+
+def stock_subtract():
+    a, b = X(0), X(1)
+    rv_write(a, rv_read(a)[1] - rv_read(b)[1])
+    ret_x(a)
+
+def stock_recover():
+    rv_write(X(0), rv_read(X(0))[1] + sW(1))
+HOOKS[BASE + J['stock_add_integer']] = stock_recover
+
+def stock_hit():
+    target_instance = resolve(u64(X(4) + 8))
+    target_controller = insts[int(target_instance.get('parent'))]
+    target_controller.set('plr_hp', target_controller.get('plr_hp') - 37)
+    target_controller.set('is_fallen', 1)
+    target_instance.set('hspeed', 7)
+    target_instance.set('vspeed', -8)
+    rv_write(X(2), 1)
+    ret_x(X(2))
+
+HOOKS[BASE + J['subtract_rvalue']] = stock_subtract
+HOOKS[BASE + J['stock_collision']] = stock_hit
+base_step = HOOKS.pop(BASE + ENG['gml_Script_scr_plr_step'])
+HOOKS[BASE + J['stock_plr_step']] = base_step
+call_at(0x13d1ed4, body.ptr, body.ptr, hit_return, 0, 0)
+call_at(0x13d1ed4, bot.ptr, bot.ptr, hit_return, 0, 0)
+check(human.get('plr_energy') == 100 and cpu.get('plr_energy') == 14,
+      'instant mana refills the live human controller only')
+hp_slot = alloc(16)
+damage_slot = alloc(16)
+victim_ref = alloc(16)
+rv_write(hp_slot, 900)
+rv_write(damage_slot, 37)
+rv_write(victim_ref, cpu.id)
+call('combat_subtract', hp_slot, damage_slot, victim_ref, hit_args, 2)
+check(rv_read(hp_slot)[1] == 863, 'the stock subtraction runs for a custom fighter hitting a bot')
+call_at(0x3055e50, 0, 0, 0x40)
+call('combat_subtract', hp_slot, damage_slot, victim_ref, hit_args, 2)
+check(rv_read(hp_slot)[1] == 826, 'Infinite HP does not turn an ordinary CPU hit into a one-hit KO')
+rv_write(victim_ref, human.id)
+call('combat_subtract', hp_slot, damage_slot, victim_ref, hit_args, 2)
+check(rv_read(hp_slot)[1] == 826, 'Infinite HP retains its local-player protection')
+call('practice_recover_hp', hp_slot, 5, cpu.ptr)
+check(rv_read(hp_slot)[1] == 826, 'CPU Training health preserves accumulated hit damage')
+call('practice_recover_hp', hp_slot, 5, human.ptr)
+check(rv_read(hp_slot)[1] == 831, 'The Training player retains ordinary recovery')
+call_at(0x3055e50, 0, 0, 0)
+
+# Absolute Immunity used to use the cached local controller. A live CPU remains hittable.
+call_at(0x3055e50, 0, 0, 0x80)
+rv_write(target, bot.id)
+call_at(0x113b4a0, body.ptr, bot.ptr, hit_return, 2, hit_args)
+check(cpu.get('plr_hp') == 863, 'player immunity never swallows a hit on a CPU')
+rv_write(target, body.id)
+call_at(0x113b4a0, bot.ptr, body.ptr, hit_return, 2, hit_args)
+check(human.get('plr_hp') == 900, 'player immunity protects the live local player')
+
+call_at(0x3055e50, 0, 0, 0)
+for key in ['key_defend', 'key_down', 'keyp_action2']:
+    human.set(key, 1)
+call_at(0x13d1ed4, body.ptr, body.ptr, hit_return, 0, 0)
+body.set('hspeed', 1)
+body.set('vspeed', 0.25)
+human.set('is_fallen', 0)
+call_at(0x113b4a0, bot.ptr, body.ptr, hit_return, 2, hit_args)
+check(human.get('plr_hp') == 863 and human.get('is_fallen') == 1 and
+      (body.get('hspeed'), body.get('vspeed')) == (1, 0.25), 'No Knockback preserves damage and the original velocity')
+glob.set('game_gm', 2)
+call('jeff_frame')
+call_at(0x3055e50, 0, 0, 0x1ff)
+call_at(0x113b4a0, bot.ptr, body.ptr, hit_return, 2, hit_args)
+check(human.get('plr_hp') == 826 and (body.get('hspeed'), body.get('vspeed')) == (7, -8),
+      'online executes the ordinary collision and damage even with local switches selected')
+glob.set('game_gm', 1)
+call('jeff_frame')
+call_at(0x3055e50, 0, 0, 0)
+
+print('[34] zombie fighters and toxic break')
+for char_id, zombie_object, face, standing in [(1008, 688, 2294, 2296), (1009, 689, 2304, 2306)]:
+    rv_write(argrv, char_id)
+    call('jeff_get_char', menu.ptr, menu.ptr, ret, 1, argv)
+    check(menu.get('char_obj') == zombie_object and menu.get('char_face') == face,
+          f'roster entry {char_id} selects object {zombie_object}')
+    zombie = new_inst(zombie_object)
+    call('zombie_create', zombie.ptr, zombie.ptr)
+    check(zombie.get('img_voice') == 0 and zombie.get('current_voice_audio') == -1,
+          'stock hit detection may read voice state on silent zombies')
+    check(zombie.get('sprite_index') == standing and zombie.get('stats_dmg') > 0, 'zombie create uses the stock sprite with combat stats')
+    write_ref(zombie.slot('parent'), INSTANCE_REF, human.id)
+    call('zombie_face', zombie.ptr, zombie.ptr)
+    check(human.get('spr_face') == face, 'controller HUD receives the zombie face')
+    zombie.set('combo_next', 1)
+    calls.clear()
+    call('zombie_attack', zombie.ptr, zombie.ptr)
+    hit = next((c for c in calls if c[0] == 'scr_combo_normal'), None)
+    check(hit and hit[2][7][1] == 40, 'zombie punches route through the stock melee hitbox')
+    zombie.set('combo_next', -1)
+    call('zombie_finish_attack', zombie.ptr, zombie.ptr)
+    check(human.get('is_attacking') == 0, 'zombie attack recovery clears its attack state')
+
+glob.set('game_freeze', 1)
+zombie.set('img_index_aura', 23)
+hp_before_freeze = cpu.get('plr_hp')
+calls.clear()
+call('zombie_step', zombie.ptr, zombie.ptr)
+check(('scr_plr_step', 0, []) in calls and cpu.get('plr_hp') == hp_before_freeze,
+      'stock fighter step still runs when the poison modifier is paused')
+glob.set('game_freeze', 0)
+match.set('match_over', 1)
+calls.clear()
+call('zombie_step', zombie.ptr, zombie.ptr)
+check(('scr_plr_step', 0, []) in calls and cpu.get('plr_hp') == hp_before_freeze,
+      'the live match controller stops poison after a match ends')
+match.set('match_over', 0)
+
+hp = cpu.get('plr_hp')
+zombie.set('img_index_aura', 23)
+call('zombie_step', zombie.ptr, zombie.ptr)
+check(cpu.get('plr_hp') == hp - 14 and human.get('plr_hp') == 826, 'toxic aura damages the nearby opponent only')
+bot.set('x', 170)
+zombie.set('img_index_aura', 23)
+call('zombie_step', zombie.ptr, zombie.ptr)
+check(cpu.get('plr_hp') == hp - 14, 'toxic aura leaves targets outside its radius alone')
+bot.set('x', 55)
+human.set('breakcombo_charge', 10)
+human.set('key_defend', 1)
+human.set('keyp_down', 1)
+human.set('is_hurt', 1)
+call('creator_step_before', body.ptr)
+check(human.get('breakcombo_charge') == 0 and human.get('is_hurt') == 0, 'toxic break spends a full combo-break meter and escapes hitstun')
+call('creator_step_before', body.ptr)
+check(cpu.get('plr_hp') == hp - 28, 'the combo break emits a damage pulse')
+
+state['test_room'] = 92
+cpu.set('plr_hp', 1e30)
+cpu.set('plr_maxhp', 1e30)
+bot.set('stats_hp', 1850)
+call_at(0x13d1ed4, bot.ptr, bot.ptr, hit_return, 0, 0)
+rv_write(target, bot.id)
+call_at(0x113b4a0, body.ptr, bot.ptr, hit_return, 2, hit_args)
+check(cpu.get('plr_hp') == 1813 and cpu.get('plr_maxhp') == 1850,
+      'oversized training HP is replaced by usable match HP and can decrease')
+state.pop('test_room')
+
+rv_write(argrv, 1011)
+call('jeff_get_char', menu.ptr, menu.ptr, ret, 1, argv)
+emerald = new_inst(690)
+call('zombie_create', emerald.ptr, emerald.ptr)
+check(menu.get('char_name') == emerald.get('char_name') == 'Emerald Bot' and menu.get('char_obj') == 690 and
+      sprites.get(int(emerald.get('spr_walk')), (None,))[0] == 'emerald_bot_walk.png',
+      'Emerald Bot has its own roster entry, battle name and walk cycle')
+write_ref(emerald.slot('parent'), INSTANCE_REF, human.id)
+emerald.set('combo_next', 1)
+calls.clear()
+call('zombie_attack', emerald.ptr, emerald.ptr)
+hit = next((c for c in calls if c[0] == 'scr_combo_normal'), None)
+check(hit and sprites.get(int(hit[2][0][1]), (None,))[0] == 'emerald_bot_strike.png' and hit[2][2][1] == 27,
+      'Emerald Bot uses its own melee frames and the stock normal hitbox')
+
+for action, asset, reach in [(100, 'emerald_bot_rail.png', 66), (110, 'emerald_bot_shock.png', 31)]:
+    emerald.set('combo_next', action)
+    calls.clear()
+    call('zombie_attack', emerald.ptr, emerald.ptr)
+    hit = next(c for c in calls if c[0] == 'scr_combo_normal')
+    check(sprites[int(hit[2][0][1])][0] == asset and hit[2][2][1] == reach and hit[2][7][1] >= 110,
+          f'Emerald Bot action {action} uses its own textured, damaging skill')
+check(emerald.get('stats_hp') == 3200 and emerald.get('stats_dmg') == 68 and emerald.get('img_voice') == 0,
+      'Emerald Bot starts with its upgraded stats and a complete hit state')
+emerald.set('combo_next', -1)
+call('zombie_finish_attack', emerald.ptr, emerald.ptr)
+
+rv_write(argrv, 1010)
+calls.clear()
+call('jeff_get_char', menu.ptr, menu.ptr, ret, 1, argv)
+check(calls and calls[0] == ('mod_get_char', 1), 'retired roster ID has no Cosmic Frog entry')
+
+print('[35] layered walk and custom gear')
+write_ref(body.slot('spr_walk'), SPRITE_REF, 1432)
+body.set('sprite_index', 1432)
+body.set('image_index', 0.4)
+body.set('img_pose', 2)
+body.set('x', 14)
+human.set('is_fallen', 0)
+human.set('keyp_down', 0)
+call('creator_step_after', body.ptr)
+original_draw = HOOKS[BASE + ENG['gml_Object_o_plr_custom_Draw_0']]
+observed_frames = []
+HOOKS[BASE + ENG['gml_Object_o_plr_custom_Draw_0']] = lambda: observed_frames.append(body.get('image_index'))
+call('creator_draw_fighter', body.ptr, body.ptr)
+HOOKS[BASE + ENG['gml_Object_o_plr_custom_Draw_0']] = original_draw
+check(observed_frames == [1] and body.get('image_index') == 0.4, 'outfit draw receives the selected walk frame and the stock index is restored')
+human.set('key_down', 1)
+human.set('keyp_action1', 1)
+call('creator_step_before', body.ptr)
+check(human.get('keyp_action1') == 0, 'Guard + Down + Punch equips the first item')
+human.set('key_down', 0)
+human.set('keyp_action1', 1)
+calls.clear()
+call('creator_step_before', body.ptr)
+hit = next((c for c in calls if c[0] == 'scr_combo_normal'), None)
+check(hit and hit[2][7][1] == 62, 'Guard + Punch performs the Grave Claw item strike')
+call('cust_destroy', body.ptr, body.ptr)
+check(('parent_destroy',) in calls, 'registered Creator destruction preserves the inherited event')
+
+print('[36] independent extra palette slots and draw tint')
+editor = new_inst(90)
+tinted = new_inst(154)
+tinting = {'slot': 0, 'picked': 0x0fa47c, 'saved': [0x102030, 0x405060]}
+false_rv = alloc(16)
+rv_write(false_rv, 0)
+
+def begin_edit():
+    address = X(8)
+    slot = tinting['slot']
+    editor.set('temp_effect2', 5)
+    editor.set('temp_effect2col', tinting['saved'][slot])
+    uc.mem_write(address, struct.pack('<Q', editor.ptr) +
+                 struct.pack('<dIIdIIii', 1, 0, 0, 0x224466, 0, 0, slot, 0))
+
+def content_pick():
+    active = struct.unpack('<I', rd(BASE + J['extra_palette'], 4))[0]
+    if active:
+        editor.set('temp_effect2col', tinting['picked'])
+    rv_write(X(2), None)
+    ret_x(X(2))
+
+def finish_edit():
+    ptr = X(0)
+    slot, = struct.unpack('<i', rd(ptr + 40, 4))
+    if X(1):
+        tinting['saved'][slot] = editor.get('temp_effect2col')
+    editor.set('temp_effect2', 1)
+    editor.set('temp_effect2col', 0x224466)
+
+HOOKS[BASE + J['coco_extra_edit']] = begin_edit
+HOOKS[BASE + J['coco_finish_extra_edit']] = finish_edit
+HOOKS[BASE + J['stock_custom_content']] = content_pick
+call_at(0x1569f54, menu.ptr, menu.ptr, hit_return, 0, 0, stop=0x1569f58)
+tinting['slot'] = 1
+tinting['picked'] = 0x2020f0
+call_at(0x159f528, menu.ptr, menu.ptr, hit_return, 0, 0, stop=0x159f52c)
+check(tinting['saved'] == [0x0fa47c, 0x2020f0] and editor.get('temp_effect2col') == 0x224466,
+      'palette and recent-color picks commit separately and restore the stock color')
+check(call('extra_palette_selected', false_rv) & 0xff == 0, 'ordinary palette selection is left to the stock check')
+
+recorded_tints = []
+def stock_effect():
+    recorded_tints.append(struct.unpack('<i', rd(BASE + J['effect_tint'], 4))[0])
+    ret_x(X(2))
+HOOKS[BASE + J['stock_custom_effect']] = stock_effect
+for selected in [0x2020f0, 0, 0xffffff]:
+    body.set('col_effect', selected)
+    call_at(0x3040e30, body.ptr, body.ptr, hit_return, 0, 0, stop=0x3040e34)
+check(recorded_tints == [0x2020f0, 0, 0xffffff], 'extra draw scopes the chosen tint including black and white')
+check(struct.unpack('<i', rd(BASE + J['effect_tint'], 4))[0] == -1, 'extra draw restores the tint scope')
+rv_write(target, tinted.id)
+rv_write(damage_slot, 0xabcdef)
+uc.mem_write(BASE + J['effect_tint'], struct.pack('<i', 0x2020f0))
+call('extra_effect_set', target, NAME_ID['col'], 0x80000000, damage_slot)
+check(tinted.get('col') == 0x2020f0, 'extra particle writes use the chosen tint')
+check(call('extra_effect_shader_ok', false_rv) & 0xff == 0, 'unsupported outlines leave the shader off')
+uc.mem_write(BASE + J['effect_tint'], struct.pack('<i', -1))
+call('extra_effect_set', target, NAME_ID['col'], 0x80000000, damage_slot)
+check(tinted.get('col') == 0xabcdef, 'normal particle colors are forwarded unchanged')
+
+outline_allowed = alloc(16)
+rv_write(outline_allowed, 1)
+outline = {'tint': 0x21acf9}
+
+def outline_dispatch():
+    outline['dispatch_lr'] = uc.reg_read(UC_ARM64_REG_LR)
+    outline['original'] = [body.get(name) for name in ('img_effect', 'img_effect2', 'col_effect')]
+    body.set('img_effect', 10)
+    body.set('img_effect2', 0)
+    body.set('col_effect', outline['tint'])
+    uc.reg_write(UC_ARM64_REG_LR, STUBS + 0x900)
+    return BASE + J['extra_effect_draw']
+
+def restore_original_effect():
+    for name, value in zip(('img_effect', 'img_effect2', 'col_effect'), outline['original']):
+        body.set(name, value)
+    return outline['dispatch_lr']
+
+def outline_script():
+    if struct.unpack('<i', rd(BASE + J['effect_tint'], 4))[0] < 0:
+        calls.append(('apply_outline', body.get('img_effect'), body.get('col_effect')))
+        ret_x(X(2))
+        return
+    outline['return'] = (uc.reg_read(UC_ARM64_REG_LR), X(2))
+    uc.reg_write(UC_ARM64_REG_X0, outline_allowed)
+    return BASE + 0x132e820
+
+def exit_outline_test():
+    assert X(0) == 0, 'outline waits until after the other effects'
+    address, ret = outline['return']
+    ret_x(ret)
+    return address
+
+HOOKS[BASE + J['stock_effect_dispatch']] = outline_dispatch
+HOOKS[BASE + J['stock_custom_effect']] = outline_script
+HOOKS[BASE + 0x132e824] = exit_outline_test
+HOOKS[STUBS + 0x900] = restore_original_effect
+body.set('img_effect', 2)
+body.set('img_effect2', 3)
+body.set('col_effect', 0x019eff)
+calls.clear()
+call_at(0x1993e7c, body.ptr, body.ptr, hit_return, 0, 0, stop=0x1993e80)
+check(('apply_outline', 10, outline['tint']) in calls and
+      body.get('img_effect') == 2 and body.get('img_effect2') == 3 and body.get('col_effect') == 0x019eff,
+      'the extra outline uses its tint on the fighter and restores both stock effect slots')
+HOOKS[BASE + J['stock_effect_dispatch']] = lambda: calls.append(('front_effects',)) or ret_x(X(2))
+call_at(0x1998018, body.ptr, body.ptr, hit_return, 0, 0, stop=0x199801c)
+check(calls[-2:] == [('shader_reset',), ('front_effects',)], 'the outline is reset before foreground drawing')
+HOOKS[BASE + J['stock_effect_dispatch']] = outline_dispatch
+body.set('img_effect', 10)
+calls.clear()
+call_at(0x1993e7c, body.ptr, body.ptr, hit_return, 0, 0, stop=0x1993e80)
+check(not any(event[0] == 'apply_outline' for event in calls) and
+      any(event[0] == 'draw' and event[10] == outline['tint'] for event in calls),
+      'when a stock outline owns the shader, the extra tint still has a separate glow')
+
+print('[37] Original move cards in the six native Creator tabs')
+import json
+with open(os.path.join(os.path.dirname(__file__), '..', 'art', 'creator_moves.json')) as catalog_file:
+    catalog = json.load(catalog_file)
+form = 17
+files = {}
+current_file = ['', 0]
+
+def editor_form_for_test():
+    uc.mem_write(BASE + J['coco_editor_form'], struct.pack('<i', form))
+    ret_x(editor.ptr)
+
+def named_value_for_test():
+    assert cstr(X(3)) == 'coco_slots_form'
+    ret_x(struct.unpack('<Q', struct.pack('<d', float(form + 1)))[0])
+    uc.reg_write(UC_ARM64_REG_X1, 0)
+
+def preset_open_for_test():
+    _, current_file[0] = rv_read(X(4))
+    current_file[1] = 0
+    rv_write(X(0), 7)
+
+def preset_create_for_test():
+    preset_open_for_test()
+    files[current_file[0]] = []
+
+def preset_read_for_test():
+    contents = files[current_file[0]]
+    offset = current_file[1]
+    rv_write(X(0), contents[offset] if offset < len(contents) else 0)
+    current_file[1] += 1
+
+def preset_write_for_test():
+    value = float(f"{rv_read(X(4) + 16)[1]:g}")
+    files[current_file[0]].append(value)
+    rv_write(X(0), None)
+
+def has_preset_file():
+    _, name = rv_read(X(4))
+    rv_write(X(0), name in files or name in ('creator_original_moves.png', 'roster_cards.png'))
+
+def combo_script_for_test(label):
+    def run():
+        sprite = struct.unpack('<i', rd(BASE + J['preset_sprite'], 4))[0]
+        action = args_pp(sW(3), X(4))[0][1]
+        calls.append((label, sprite, int(action)))
+        by_ptr[X(0)].set('combo_next', 101 if action == 100 else -1)
+        ret_x(X(2))
+    return run
+
+HOOKS[BASE + ENG['F_FileExists']] = has_preset_file
+HOOKS[BASE + J['coco_prepare_editor']] = editor_form_for_test
+HOOKS[BASE + J['coco_named_value']] = named_value_for_test
+HOOKS[BASE + J['stock_picker_content']] = lambda: ret_x(X(2))
+HOOKS[BASE + J['stock_creator_combos']] = combo_script_for_test('standard')
+for name, fn in [('F_FileTextOpenRead', preset_open_for_test), ('F_FileTextOpenWrite', preset_create_for_test),
+                 ('F_FileTextReadReal', preset_read_for_test), ('F_FileTextWriteReal', preset_write_for_test),
+                 ('F_FileTextClose', st_noop_ret)]:
+    HOOKS[BASE + ENG[name]] = fn
+for source in set(row[1] for row in catalog):
+    HOOKS[BASE + source] = combo_script_for_test(source)
+
+desired = [(0x11ffa40, 50), (0x114570c, 1), (0x11ffa40, 60),
+           (0x114570c, 10), (0x114570c, 110), (0x11ffa40, 100)]
+chosen = []
+for slot, (object_id, (source, action)) in enumerate(zip((98, 99, 115, 116, 117, 118), desired)):
+    for x in (58, 108):
+        item = new_inst(object_id)
+        item.set('x', x)
+        item.set('y', 211)
+        item.set('depth', -100)
+        item.set('visible', 1)
+        item.set('bought', 1)
+    editor.set('itemobj', object_id)
+    call('creator_picker_content', editor.ptr, editor.ptr, hit_return, 0, 0)
+    cards = [item for item in insts.values() if item.obj == object_id and (item.get('item_id') or 0) >= 24000]
+    count = sum(entry[0] == slot // 2 for entry in catalog)
+    check(len(cards) == count and cards[0].get('x') == 158 and cards[0].get('y') == 211,
+          f'native slot {slot+1} extends the stock item strip with all matching moves')
+    call('creator_picker_content', editor.ptr, editor.ptr, hit_return, 0, 0)
+    again = [item for item in insts.values() if item.obj == object_id and (item.get('item_id') or 0) >= 24000]
+    check(len(again) == count, 'rebuilding a loaded row does not duplicate its original moves')
+    idx = next(i for i, row in enumerate(catalog, 1) if row[1:3] == [source, action])
+    card = next(item for item in cards if item.get('item_id') == idx + 24000)
+    card.set('visible', 1)
+    call(f'creator_move_click_{slot}', card.ptr, card.ptr)
+    calls.clear()
+    call(f'creator_move_draw_{slot}', card.ptr, card.ptr)
+    check(any(c[0] == 'draw' and c[2] == idx - 1 and sprites[c[1]][0] == 'creator_original_moves.png'
+              for c in calls) and ('text_color', 'IN USE') in calls, 'tap and draw use the pre-textured selected card')
+    chosen.append(idx)
+
+check(not files, 'choosing a card stays in the editor draft until Save')
+call('creator_save_content', editor.ptr, editor.ptr, hit_return, 0, 0)
+check(files == {'creator_moves_0017.dat': chosen}, 'Save commits all six exact choices on this form')
+uc.mem_write(BASE + J['saved'] + 7*form, bytes(7))
+write_ref(body.slot('spr_punch1'), SPRITE_REF, 1259)
+body.set('spr_kick1', 1310)
+body.set('spr_skill1', 1430)
+body.set('spr_skill2', 1431)
+color_names = ('col_combo1', 'col_combo2', 'col_seccombo1', 'col_seccombo2', 'col_skill1', 'col_skill2')
+slot_colors = (0x9ab0c2, 0x334455, 0, 0xffffff, 0xa7b901, 0x1199ff)
+for name, tint in zip(color_names, slot_colors):
+    body.set(name, tint)
+
+move_ret = {}
+def use_native_hit_color_write(source):
+    def enter():
+        combo_script_for_test(source)()
+        move_ret['address'] = uc.reg_read(UC_ARM64_REG_LR)
+        move_ret['result'] = X(0)
+        uc.reg_write(UC_ARM64_REG_X0, target)
+        uc.reg_write(UC_ARM64_REG_X1, NAME_ID['hit_color'])
+        uc.reg_write(UC_ARM64_REG_X2, 0x80000000)
+        uc.reg_write(UC_ARM64_REG_X3, damage_slot)
+        return BASE + 0x1143b80
+    return enter
+
+def return_from_hit_color_write():
+    ret_x(move_ret['result'])
+    return move_ret['address']
+
+HOOKS[BASE + 0x1143b84] = return_from_hit_color_write
+for source in set(row[1] for row in catalog):
+    HOOKS[BASE + source] = use_native_hit_color_write(source)
+rv_write(target, tinted.id)
+for input_move, (source, source_move), sprite, tint in zip(
+        (1, 50, 10, 60, 100, 110), desired, (1259, 1310, 1259, 1310, 1430, 1431), slot_colors):
+    rv_write(argrv, input_move)
+    calls.clear()
+    call_at(0x11708c0, body.ptr, body.ptr, hit_return, 1, argv)
+    check((source, sprite, source_move) in calls, f'slot action {input_move} reloads and executes the original action')
+    check(tinted.get('hit_color') == tint, f'slot action {input_move} reaches the native hitbox with its own color')
+for source in set(row[1] for row in catalog):
+    HOOKS[BASE + source] = combo_script_for_test(source)
+del HOOKS[BASE + 0x1143b84]
+
+windball = new_inst(618)
+windball.set('col', 0x6688ff)
+projectile = windball
+def spawn_for_tint():
+    write_ref(X(2), INSTANCE_REF, projectile.id)
+    ret_x(X(2))
+def has_skill_parent():
+    assert W(3) == 2
+    first = rv_read(X(4))
+    object_id = first[1] & 0xffffffff if first[0] == 'kind15' else first[1]
+    assert rv_read(X(4) + 16)[1] == 428
+    rv_write(X(0), object_id == 618)
+HOOKS[BASE + ENG['YYGML_CallLegacyFunction']] = spawn_for_tint
+HOOKS[BASE + ENG['F_ObjectIsAncestor']] = has_skill_parent
+uc.mem_write(BASE + J['preset_tint'], struct.pack('<i', 0))
+call_at(0x1149194, body.ptr, body.ptr, hit_return, 4, NAME_ID['g_FUNC_instance_create_depth'], argv,
+        stop=0x1149198)
+check(windball.get('col') == 0, 'the native projectile spawn applies black after the Create event')
+projectile = tinted
+tinted.set('col', 0x334455)
+call_at(0x10cec60, body.ptr, body.ptr, hit_return, 4, NAME_ID['g_FUNC_instance_create_depth'], argv,
+        stop=0x10cec64)
+check(tinted.get('col') == 0x334455, 'the projectile hook leaves non-skill objects alone')
+uc.mem_write(BASE + J['preset_tint'], struct.pack('<i', -1))
+HOOKS[BASE + ENG['YYGML_CallLegacyFunction']] = st_legacy
+
+check(body.get('combo_next') == 111, 'a charged Skill 1 assigned to Skill 2 still schedules its release')
+rv_write(argrv, 111)
+calls.clear()
+call_at(0x11708c0, body.ptr, body.ptr, hit_return, 1, argv)
+check((0x11ffa40, 1431, 101) in calls, 'the charge release stays with its chosen skill')
+call('creator_move_energy', body.ptr)
+check(body.get('energy_skill1_cost') == 36 and body.get('energy_skill2_cost') == 24, 'each slot uses the chosen skill cost')
+glob.set('game_gm', 2)
+calls.clear()
+call_at(0x11708c0, body.ptr, body.ptr, hit_return, 1, argv)
+check(any(c[0] == 'standard' for c in calls), 'online uses the ordinary Creator combo dispatch')
+glob.set('game_gm', 1)
+
+form = 18
+files['creator_combos_0018.dat'] = [7]
+rv_write(argrv, 1)
+calls.clear()
+call_at(0x11708c0, body.ptr, body.ptr, hit_return, 1, argv)
+check((0x114570c, 1259, 1) in calls, 'an old Arashi Combo 1 preset reloads on its original form')
+rv_write(argrv, 50)
+calls.clear()
+call_at(0x11708c0, body.ptr, body.ptr, hit_return, 1, argv)
+check((0x11ffa40, 1310, 50) in calls, 'an old Erbito Combo 2 preset reloads on its original form')
+
+print('[38] Character-select namecards')
+tile = new_inst(389)
+tile.set('charsel_unlocked', 1)
+for char_id, frame in [(1001, 1), (1002, 0), (1003, 2), (1004, 3), (1005, 4),
+                       (1006, 5), (1007, 6), (1008, 7), (1009, 8), (1011, 9)]:
+    tile.set('charsel_char', char_id)
+    calls.clear()
+    call_at(0x16e4868, tile.ptr, tile.ptr)
+    check(any(c[0] == 'draw' and c[2] == frame and sprites[c[1]][0] == 'roster_cards.png'
+              for c in calls) and tile.get('mask_index') == 882,
+          f'character {char_id} uses its own card with the standard 48 × 77 tap mask')
+HOOKS[BASE + J['stock_roster_card']] = st_event('native_roster_card')
+tile.set('charsel_char', 6)
+calls.clear()
+call_at(0x16e4868, tile.ptr, tile.ptr)
+check(('native_roster_card',) in calls, 'base roster card keeps the native draw path')
+
+print('[39] Secondary appearance layers and Android PNG import')
+check(branch_at(0x1306aec) == (True, True, J['creator_draw_layer']) and
+      branch_at(0x130fe7c) == (True, True, J['creator_draw_layer']),
+      "the actual Creator room preview's draw calls reach the appearance hook")
+base_buttons = (45, 48, 58, 62, 63, 64, 65, 69, 73, 74, 83, 47, 75)
+stock_spawns = []
+spawn_script = alloc(24)
+spawn_args = [alloc(16) for _ in range(3)]
+uc.mem_write(spawn_script, struct.pack('<QQQ', *spawn_args))
+
+def stock_spawn():
+    sample = args_pp(sW(3), X(4))
+    stock_spawns.append(tuple(entry[1] for entry in sample))
+    ret_x(X(2))
+
+HOOKS[BASE + J['stock_creator_button']] = stock_spawn
+for i, obj in enumerate(base_buttons):
+    for address, number in zip(spawn_args, (420, 58 + i * 34, obj)):
+        rv_write(address, number)
+    call_at(0x15a07b8, editor.ptr, editor.ptr, hit_return, 3, spawn_script, stop=0x15a07bc)
+check([int(p[2]) for p in stock_spawns[1::2]] == list(range(691, 704)) and
+      [int(p[1]) for p in stock_spawns] == list(range(58, 58 + 26 * 34, 34)),
+      'all 11 secondary rows plus Body PNG and Walk PNG are inserted in the stock scrolling list')
+
+form = 22
+first_feet = new_inst(63)
+first_feet.set('selected', 0)
+feet2 = new_inst(695)
+feet2.set('visible', 1)
+feet_item = new_inst(104)
+editor.set('temp_feet', 2)
+editor.set('temp_feetcol', 0x8899ff)
+seen_edits = []
+
+def stock_event_for_test():
+    event, instance = X(0), X(1)
+    if event == 1092:
+        by_ptr[instance].set('selected', 1)
+    elif event == 1267:
+        seen_edits.append((editor.get('temp_feet'), first_feet.get('selected')))
+        editor.set('temp_feet', 5)
+    elif event == 1269:
+        seen_edits.append((editor.get('temp_feet'), first_feet.get('selected')))
+
+HOOKS[BASE + J['creator_stock_event']] = stock_event_for_test
+call('creator_appearance_row_create', feet2.ptr, feet2.ptr)
+check(feet2.get('txt') == 'Feet 2', 'second row inherits the stock layout and has its own label')
+call('creator_appearance_row_press', feet2.ptr, feet2.ptr)
+call('creator_appearance_item_equip', feet_item.ptr, feet_item.ptr)
+call('creator_appearance_item_draw', feet_item.ptr, feet_item.ptr)
+check(seen_edits == [(0, 1), (5, 1)] and editor.get('temp_feet') == 2 and first_feet.get('selected') == 0,
+      'stock item strip equips and marks Feet 2 without changing the first slot')
+
+def stock_palette_for_test():
+    check(editor.get('temp_feet') == 5 and first_feet.get('selected') == 1, 'palette targets the active second slot')
+    editor.set('temp_feetcol', 0x33aa44)
+    ret_x(X(2))
+
+HOOKS[BASE + J['stock_custom_content']] = stock_palette_for_test
+call('extra_palette_click', editor.ptr, editor.ptr, hit_return, 0, 0)
+check(editor.get('temp_feetcol') == 0x8899ff, 'Feet 1 keeps its own color after changing Feet 2')
+call('creator_save_content', editor.ptr, editor.ptr, hit_return, 0, 0)
+layer_file = 'creator_layers_0022.dat'
+check(files[layer_file][12:15] == [5, 0x33a, 0xa44], 'Save keeps every color bit under the exact form ID')
+
+def draw_layer(s, asset, style):
+    call('creator_draw_layer', s.ptr, asset, 0x8899ff, fargs=(style, 186, 133, -1, 1, 0, 1))
+
+call('creator_appearance_begin', body.ptr, 0, fargs=(-1,))
+calls.clear()
+draw_layer(body, 1422, 2)
+call('creator_appearance_end')
+feet = [c for c in calls if c[0:2] == ('draw', 1422)]
+check(len(feet) == 2 and [c[2] for c in feet] == [2, 5] and feet[0][6:10] == feet[1][6:10] and feet[1][10] == 0x33aa44,
+      'both feet use the same mirrored walk sprite position and independent styles')
+
+form = 25
+files['creator_layers_0025.dat'] = files[layer_file][:]
+call('creator_appearance_begin', body.ptr, 0, fargs=(-1,))
+calls.clear()
+draw_layer(body, 1422, 2)
+call('creator_appearance_end')
+feet = [c for c in calls if c[0:2] == ('draw', 1422)]
+check(len(feet) == 2 and feet[1][2] == 5 and feet[1][10] == 0x33aa44,
+      'reading a saved second layer recovers the exact color')
+form = 22
+
+body_png, walk_png = new_inst(702), new_inst(703)
+for button in (body_png, walk_png):
+    button.set('visible', 1)
+action = BASE + J['coco_account_action']
+call('creator_appearance_row_press', body_png.ptr, body_png.ptr)
+check(struct.unpack('<i', rd(action, 4))[0] == 0x4000 + form, 'Body PNG sends the current form to Android')
+uc.mem_write(action, bytes(4))
+call('creator_appearance_row_press', walk_png.ptr, walk_png.ptr)
+check(struct.unpack('<i', rd(action, 4))[0] == 0x4400 + form, 'Walk PNG sends its own picker action for that form')
+uc.mem_write(action, bytes(4))
+
+def sprite_file_exists():
+    _, name = rv_read(X(4))
+    rv_write(X(0), name in files or name in gallery)
+HOOKS[BASE + ENG['F_FileExists']] = sprite_file_exists
+HOOKS[BASE + ENG['F_SpriteDelete']] = st_noop_ret
+form = 23
+revision = 1795800000123
+gallery = {f'creator_{kind}_0023_{revision}.png' for kind in ('body', 'walk')}
+files['creator_body_0023.dat'] = [revision, 1]
+files['creator_walk_0023.dat'] = [revision, 8]
+for phase, filename, frame in [(-1, 'body', 0), (0.63, 'walk', 5)]:
+    call('creator_appearance_begin', body.ptr, 0, fargs=(phase,))
+    calls.clear()
+    draw_layer(body, 1343, 0)
+    draw_layer(body, 1333, 2)
+    call('creator_appearance_end')
+    equipped = [c for c in calls if c[0] == 'draw']
+    check(len(equipped) == 1 and equipped[0][2] == frame and
+          sprites[equipped[0][1]] == (f'creator_{filename}_0023_{revision}.png', 1 if frame == 0 else 8, 32, 64),
+          f'{filename} PNG uses the right form file, frame, and foot anchor')
+form = 24
+call('creator_appearance_begin', body.ptr, 0, fargs=(-1,))
+calls.clear()
+draw_layer(body, 1343, 0)
+call('creator_appearance_end')
+check(any(c[0:3] == ('draw', 1343, 0) for c in calls), 'another form uses its stock body')
+glob.set('game_gm', 2)
+form = 23
+call('creator_appearance_begin', body.ptr, 0, fargs=(0.63,))
+calls.clear()
+draw_layer(body, 1343, 0)
+call('creator_appearance_end')
+check(any(c[0:3] == ('draw', 1343, 0) for c in calls), 'stock rendering still runs online')
+
+print('[40] Deletion and reuse of a custom-character form')
+glob.set('game_gm', 1)
+form = 17
+files['creator_combos_0017.dat'] = [7]
+HOOKS[BASE + J['stock_creator_delete']] = lambda: ret_x(X(2))
+call_at(0x152ed04, editor.ptr, editor.ptr, hit_return, 0, 0, 0, stop=0x152ed08)
+check(files['creator_moves_0017.dat'] == [0] * 6,
+      'the delete event clears every saved move and suppresses legacy presets')
+rv_write(argrv, 1)
+calls.clear()
+call_at(0x11708c0, body.ptr, body.ptr, hit_return, 1, argv)
+check(any(c[0] == 'standard' for c in calls), 'a newly created fighter in that slot starts with the stock combo')
 
 print('\nRESULT:', 'ALL PASSED' if not fails else f'{len(fails)} FAILED')
 sys.exit(1 if fails else 0)

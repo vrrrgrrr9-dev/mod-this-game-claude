@@ -14,17 +14,29 @@ FUNCS = {  # C name -> mangled engine symbol
     'YYCreateString': '_Z14YYCreateStringP6RValuePKc',
     'YYGML_Variable_GetValue': '_Z23YYGML_Variable_GetValueRK8YYRValueiiP6RValuebb',
     'YYGML_Variable_SetValue': '_Z23YYGML_Variable_SetValueRK8YYRValueiiP6RValue',
+    'GV_Room': '_Z7GV_RoomP9CInstanceiP6RValue',
+    'GV_RoomWidth': '_Z12GV_RoomWidthP9CInstanceiP6RValue',
+    'Variable_GetBuiltIn_Direct': '_Z26Variable_GetBuiltIn_DirectP12YYObjectBaseiiP6RValue',
     'Variable_GetValue_Direct': '_Z24Variable_GetValue_DirectP12YYObjectBaseiiP6RValuebb',
     'Variable_SetValue_Direct': '_Z24Variable_SetValue_DirectP12YYObjectBaseiiP6RValue',
     'YYGML_FindInstance': '_Z18YYGML_FindInstancei',
     'YYGML_CallLegacyFunction': '_Z24YYGML_CallLegacyFunctionP9CInstanceS0_R8YYRValueiiPPS1_',
     'YYGML_draw_sprite_ext': '_Z21YYGML_draw_sprite_extP9CInstanceiffffffif',
+    'YYGML_draw_text_color': '_Z21YYGML_draw_text_colorffPKciiiif',
     'YYGML_draw_self': '_Z15YYGML_draw_selfP9CInstance',
+    'YYGML_shader_reset': '_Z18YYGML_shader_resetv',
     'YYGML_draw_set_alpha': '_Z20YYGML_draw_set_alphaf',
     'YYGML_draw_set_colour': '_Z21YYGML_draw_set_colouri',
     'YYGML_draw_rectangle': '_Z20YYGML_draw_rectangleffffb',
     'F_SpriteAdd': '_Z11F_SpriteAddR6RValueP9CInstanceS2_iPS_',
+    'F_SpriteDelete': '_Z14F_SpriteDeleteR6RValueP9CInstanceS2_iPS_',
     'F_SpriteExists': '_Z14F_SpriteExistsR6RValueP9CInstanceS2_iPS_',
+    'F_FileExists': '_Z12F_FileExistsR6RValueP9CInstanceS2_iPS_',
+    'F_BufferLoad': '_Z13F_BUFFER_LoadR6RValueP9CInstanceS2_iPS_',
+    'F_BufferGetSize': '_Z17F_BUFFER_Get_SizeR6RValueP9CInstanceS2_iPS_',
+    'F_BufferDelete': '_Z15F_BUFFER_DeleteR6RValueP9CInstanceS2_iPS_',
+    'F_AudioCreateBufferSound': '_Z25F_Audio_CreateBufferSoundR6RValueP9CInstanceS2_iPS_',
+    # The emulator harness traps accidental use of the old streaming path.
     'F_AudioCreateStream': '_Z19F_AudioCreateStreamR6RValueP9CInstanceS2_iPS_',
     'F_AudioPlaySound': '_Z16F_AudioPlaySoundR6RValueP9CInstanceS2_iPS_',
     'F_AudioStopSound': '_Z16F_AudioStopSoundR6RValueP9CInstanceS2_iPS_',
@@ -36,6 +48,13 @@ FUNCS = {  # C name -> mangled engine symbol
     'F_InstanceFind': '_Z14F_InstanceFindR6RValueP9CInstanceS2_iPS_',
     'F_InstanceExists': '_Z16F_InstanceExistsR6RValueP9CInstanceS2_iPS_',
     'F_ObjectSetSprite': '_Z17F_ObjectSetSpriteR6RValueP9CInstanceS2_iPS_',
+    'F_ObjectIsAncestor': '_Z18F_ObjectIsAncestorR6RValueP9CInstanceS2_iPS_',
+    'F_DrawRectangleExt': '_Z18F_DrawRectangleExtR6RValueP9CInstanceS2_iPS_',
+    'F_FileTextOpenRead': '_Z18F_FileTextOpenReadR6RValueP9CInstanceS2_iPS_',
+    'F_FileTextOpenWrite': '_Z19F_FileTextOpenWriteR6RValueP9CInstanceS2_iPS_',
+    'F_FileTextReadReal': '_Z18F_FileTextReadRealR6RValueP9CInstanceS2_iPS_',
+    'F_FileTextWriteReal': '_Z19F_FileTextWriteRealR6RValueP9CInstanceS2_iPS_',
+    'F_FileTextClose': '_Z15F_FileTextCloseR6RValueP9CInstanceS2_iPS_',
     'F_DrawCircle': '_Z12F_DrawCircleR6RValueP9CInstanceS2_iPS_',
     'F_DrawLineWidth': '_Z15F_DrawLineWidthR6RValueP9CInstanceS2_iPS_',
     # Scyther: camera / layers (the void stage), collisions (teleport), stretched sprites
@@ -50,6 +69,7 @@ FUNCS = {  # C name -> mangled engine symbol
     'F_LayerSetVisible': '_Z17F_LayerSetVisibleR6RValueP9CInstanceS2_iPS_',
     'F_PlaceMeeting': '_Z14F_PlaceMeetingR6RValueP9CInstanceS2_iPS_',
     'F_CollisionPoint': '_Z16F_CollisionPointR6RValueP9CInstanceS2_iPS_',
+    'F_CollisionRectangle': '_Z20F_CollisionRectangleR6RValueP9CInstanceS2_iPS_',
     'F_DrawSpriteStretchedExt': '_Z24F_DrawSpriteStretchedExtR6RValueP9CInstanceS2_iPS_',
     # Scyther: the void stage's perspective floor, real-time 3D effects (blade trails, rings)
     'F_LayerGetDepth': '_Z15F_LayerGetDepthR6RValueP9CInstanceS2_iPS_',
@@ -88,8 +108,14 @@ game_gm game_plrchar image_angle room_width
 bbox_left bbox_right bbox_top bbox_bottom is_running
 img_wp img_back col_back col_body img_head col_head img_feet col_feet img_bottom col_bottom img_top col_top
 img_design col_design img_overtop col_overtop img_belt col_belt img_arms col_arms img_arms2 col_arms2
-img_overall col_overall img_face col_face col_pup img_mask col_mask img_hair col_hair img_hat col_hat'''.split()
-FUNCIDS = ['display_get_gui_width', 'display_get_gui_height', 'instance_exists', 'array_length_1d']
+img_overall col_overall img_face col_face col_pup img_mask col_mask img_hair col_hair img_hat col_hat
+game_freeze match_over keyp_down breakcombo_charge img_pose spr_punch1 col col_effect temp_effect2 temp_effect2col
+img_effect img_effect2 col_combo1 col_combo2 col_seccombo1 col_seccombo2 col_skill1 col_skill2
+selected mouse_x mouse_y spr_punch2 spr_punch3 spr_kick1 spr_kick2 spr_kick3
+itemobj item_id bought price spr_skill1 spr_skill2 charsel_char charsel_unlocked
+temp_combo1 temp_combo2 temp_seccombo1 temp_seccombo2 temp_skill1 temp_back temp_backcol temp_bottom temp_bottomcol temp_design temp_designcol temp_face temp_facecol temp_feet temp_feetcol temp_hair temp_haircol temp_hat temp_hatcol temp_mask temp_maskcol temp_overall temp_overallcol temp_overtop temp_overtopcol temp_top temp_topcol temp_skill2 txt'''.split()
+FUNCIDS = ['display_get_gui_width', 'display_get_gui_height', 'instance_exists', 'array_length_1d',
+           'instance_create_depth']
 
 def main():
     so, ld_out, h_out = sys.argv[1:4]

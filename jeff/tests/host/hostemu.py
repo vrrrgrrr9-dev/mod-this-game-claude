@@ -2,7 +2,7 @@
 mocked engine (ported stub for stub from emu_test.py), so Grey's logic and draw calls can be checked
 where Unicorn isn't available. It does not test the ARM build itself: compile_check.sh covers that it
 builds, this covers what the code does."""
-import ctypes as C, json, os, struct, sys
+import ctypes as C, json, math, os, struct, sys
 
 LIB, SHIM_JSON = sys.argv[1], sys.argv[2] if len(sys.argv) > 2 else os.path.join(os.path.dirname(__file__), 'shim.json')
 lib = C.CDLL(LIB)
@@ -76,6 +76,7 @@ def resolve(a):
 calls, sprites, sounds = [], {}, {}
 next_spr, next_snd = [3000], [900]
 state = dict(blend=0)
+blink_queries, legacy_placement = [], []
 def args(n, p): return [rv_read(p + 16 * i) for i in range(n)]
 def args_pp(n, p): return [rv_read(C.c_uint64.from_address(p + 8 * i).value) for i in range(n)]
 
@@ -83,11 +84,38 @@ def args_pp(n, p): return [rv_read(C.c_uint64.from_address(p + 8 * i).value) for
 def b_sprite_add(r, s, o, n, a):
     a = args(n, a); sid = next_spr[0]; next_spr[0] += 1
     sprites[sid] = (a[0][1], int(a[1][1]), int(a[4][1]), int(a[5][1])); rv_write(r, sid)
-def b_stream(r, s, o, n, a): a = args(1, a); sid = next_snd[0]; next_snd[0] += 1; sounds[sid] = a[0][1]; rv_write(r, sid)
-def b_play(r, s, o, n, a): a = args(n, a); calls.append(('play', a[0][1])); rv_write(r, 77)
+buffers, buffered_plays = {}, []
+def b_file_exists(r, s, o, n, a):
+    rv_write(r, args(n, a)[0][1].endswith('.pcm'))
+def b_buffer_load(r, s, o, n, a):
+    index = len(buffers)
+    buffers[index] = args(n, a)[0][1]
+    ref = rv_at(r)
+    ref.u, ref.flags, ref.kind = 0x0800000100000000 | index, 0, 15
+def b_buffer_sound(r, s, o, n, a):
+    sid = next_snd[0]
+    next_snd[0] += 1
+    sounds[sid] = buffers[rv_at(a).u & 0xffffffff]
+    ref = rv_at(r)
+    ref.u, ref.flags, ref.kind = 0x0100000200000000 | sid, 0, 15
+def b_play(r, s, o, n, a):
+    sid = args(n, a)[0][1]
+    calls.append(('play', sid))
+    if sid in sounds: buffered_plays.append(sounds[sid])
+    rv_write(r, 77)
 def b_none(r, s, o, n, a):
     if r: rv_write(r, None)
 def b_val(v): return lambda r, s, o, n, a: rv_write(r, v)
+def b_place_meeting(r, s, o, n, a):
+    legacy_placement.append(s)
+    rv_write(r, 0)
+def b_collision_rectangle(r, s, o, n, a):
+    left, top, right, bottom, *_ = [value for _, value in args(n, a)]
+    solids = [(0, 300, 1280, 380), *state.get('blink_solids', ())]
+    hit = any(left <= x2 and right >= x1 and top <= y2 and bottom >= y1 for x1, y1, x2, y2 in solids)
+    blink_queries.append((left, top, right, bottom, hit))
+    ref = rv_at(r)
+    ref.u, ref.flags, ref.kind = 0x0400000100000000 | (190001 if hit else 0xfffffffc), 0, 15
 def b_blend(r, s, o, n, a):
     a = args(1, a)
     if state.get('blend') != a[0][1]: calls.append(('blend_switch',))
@@ -134,14 +162,17 @@ def b_spritepos(r, s, o, n, a): a = args(11, a); calls.append(('spritepos', int(
 def b_prim(name): return lambda r, s, o, n, a: (calls.append(('PRIMITIVE_' + name,)), rv_write(r, None))
 
 BUILTIN = {
-    'F_SpriteAdd': b_sprite_add, 'F_SpriteExists': b_none, 'F_AudioCreateStream': b_stream, 'F_AudioPlaySound': b_play,
+    'F_SpriteAdd': b_sprite_add, 'F_SpriteExists': b_none, 'F_AudioPlaySound': b_play,
+    'F_FileExists': b_file_exists, 'F_BufferLoad': b_buffer_load, 'F_BufferGetSize': b_val(88200),
+    'F_BufferDelete': b_none, 'F_AudioCreateBufferSound': b_buffer_sound,
     'F_AudioStopSound': b_none, 'F_AudioIsPlaying': b_val(0.0), 'F_AudioSoundPitch': b_none, 'F_GPUSetBlendMode': b_blend,
     'F_InstanceCreateDepth': b_icreate, 'F_InstanceNumber': b_inum, 'F_InstanceFind': b_ifind, 'F_InstanceExists': b_iexists,
     'F_ObjectSetSprite': b_objspr, 'F_DrawCircle': b_none, 'F_DrawLineWidth': b_none,
     'F_ViewGetCamera': b_val(3.0), 'F_CameraGetViewX': b_val(100.0), 'F_CameraGetViewY': b_val(50.0),
     'F_CameraGetViewWidth': b_val(600.0), 'F_CameraGetViewHeight': b_val(300.0),
     'F_LayerGetAll': b_layer_all, 'F_LayerGetAllElements': b_layer_elems, 'F_LayerGetElementType': b_eltype,
-    'F_LayerSetVisible': b_layer_vis, 'F_PlaceMeeting': b_val(0.0), 'F_CollisionPoint': b_val(0.0),
+    'F_LayerSetVisible': b_layer_vis, 'F_PlaceMeeting': b_place_meeting,
+    'F_CollisionPoint': b_val(0.0), 'F_CollisionRectangle': b_collision_rectangle,
     'F_DrawSpriteStretchedExt': b_stretched, 'F_LayerGetDepth': b_layer_depth, 'F_DrawSpritePartExt': b_part,
     'F_DrawSpritePos': b_spritepos, 'F_DrawPrimitiveBegin': b_prim('begin'), 'F_DrawVertexColor': b_prim('vertex'),
     'F_DrawPrimitiveEnd': b_prim('end'),
@@ -163,6 +194,22 @@ def e_setvalue(inst_rv, var, idx, val):
 def e_setdirect(ip, var, idx, val):
     inst = by_ptr.get(ip); t, v = rv_read(val); inst.set(VAR_ID[var], v if t != 'str' else ('str', v), idx)
 def e_getdirect(ip, var, idx, out, a, b): rv_write(out, by_ptr[ip].get(VAR_ID[var], idx))
+def e_room_width(ip, idx, out):
+    rv_write(out, state.get('blink_width', 1280))
+def e_builtin_get(ip, var, idx, out):
+    inst = by_ptr[ip]
+    name = VAR_ID[var]
+    if state.get('invalid_blink_bbox') and name == 'bbox_left':
+        ref = rv_at(out)
+        ref.u, ref.flags, ref.kind = 0, 0, 0xffffff
+        return
+    if name == 'x':
+        value = inst.get('x')
+    else:
+        axis, offset = {'bbox_left': ('x', -10), 'bbox_right': ('x', 10),
+                        'bbox_top': ('y', -52), 'bbox_bottom': ('y', 0)}[name]
+        value = math.floor(inst.get(axis)) + offset
+    rv_write(out, value)
 def e_create_string(p, s): rv_write(p, ('str', C.string_at(s).decode()))
 def e_find(iid): i = insts.get(iid); return i.ptr if i else None
 def e_legacy(s, o, ret, argc, fid, argv):
@@ -178,7 +225,7 @@ def e_draw_ext(s, spr, img, x, y, xs, ys, rot, col, alpha):
     if spr not in sprites: calls.append(('BAD_SPRITE_DRAW', spr))
     for v in (img, x, y, xs, ys, rot, alpha):
         if v != v or abs(v) > 1e7: calls.append(('BAD_FLOAT', spr, v))
-    calls.append(('draw', spr, round(img, 2), state['blend'], round(xs, 2), round(alpha, 3), x, y))
+    calls.append(('draw', spr, round(img, 2), state['blend'], round(xs, 2), round(alpha, 3), x, y, ys, rot, col))
 def e_draw_self(s): calls.append(('draw_self',))
 def e_script(name):
     def f(s, o, ret, argc, argv):
@@ -188,7 +235,8 @@ def e_event(name): return lambda s, o: calls.append((name,))
 OTHER = {
     'BOOL_RValue': e_bool, 'REAL_RValue_Ex': e_real, 'INT32_RValue': e_int32, 'FREE_RValue__Pre': lambda p: None,
     'YYCreateString': e_create_string, 'YYGML_Variable_GetValue': e_getvalue, 'YYGML_Variable_SetValue': e_setvalue,
-    'Variable_SetValue_Direct': e_setdirect, 'Variable_GetValue_Direct': e_getdirect, 'YYGML_FindInstance': e_find,
+    'Variable_SetValue_Direct': e_setdirect, 'Variable_GetValue_Direct': e_getdirect,
+    'GV_RoomWidth': e_room_width, 'Variable_GetBuiltIn_Direct': e_builtin_get, 'YYGML_FindInstance': e_find,
     'YYGML_CallLegacyFunction': e_legacy, 'YYGML_draw_sprite_ext': e_draw_ext, 'YYGML_draw_self': e_draw_self,
     'YYGML_draw_set_alpha': lambda a: None, 'YYGML_draw_set_colour': lambda c: calls.append(('colour', c)),
     'YYGML_draw_rectangle': lambda a, b, c, d, e: calls.append(('rect', a, b, c, d)),
@@ -196,6 +244,7 @@ OTHER = {
     'gml_Script_scr_char_charge_effect': e_script('scr_char_charge_effect'),
     'gml_Object_o_parent_character_Create_0': e_event('parent_create'),
     'gml_Object_o_parent_character_Destroy_0': e_event('parent_destroy'),
+    'gml_Object_o_plr_custom_Step_0': e_event('custom_step'), 'gml_Object_o_plr_custom_Draw_0': e_event('custom_draw'),
 }
 CT = {'p': C.c_void_p, 'b': C.c_bool, 'd': C.c_double, 'i': C.c_int, 'f': C.c_float, 'v': None}
 errors = []

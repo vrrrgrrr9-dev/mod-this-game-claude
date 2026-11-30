@@ -8,6 +8,8 @@ src = open(yyc).read()
 block = src[src.index('/* ---- engine functions'):src.index('extern CInstance *g_pGlobal')]
 block = re.sub(r'/\*.*?\*/', '', block, flags=re.S)
 protos = [' '.join(p.split()) for p in block.split(';') if '(' in p]
+# the game's own events the mod calls through to (custom characters, v13+), forwarded like the rest
+protos += ['void gml_Object_o_plr_custom_Step_0(CInstance *s, CInstance *o)']
 
 def ctype(t):
     t = t.replace('const ', '').strip()
@@ -29,6 +31,13 @@ for p in protos:
     call = f'(({fp})P_{name})({", ".join(names)})'
     out.append(f'void *P_{name};')
     out.append(f'{ret} {name}({params}) {{ {"return " if ret != "void" else ""}{call}; }}')
+# The host replay targets Grey; Creator features are exercised inside the ARM64 build.
+out.extend([
+    'void creator_destroy(CInstance *s, CInstance *o) { gml_Object_o_parent_character_Destroy_0(s, o); }',
+    'void creator_step_before(CInstance *s) { (void)s; }',
+    'void creator_step_after(CInstance *s) { (void)s; }',
+    'void creator_draw_fighter(CInstance *s, CInstance *o) { gml_Object_o_plr_custom_Draw_0(s, o); }',
+])
 vars_ = re.findall(r'extern YYVAR (\w+);', open(ev).read())
 out.append('CInstance *g_pGlobal; RValue g_undefinedRV;')
 for i, v in enumerate(vars_):

@@ -1,0 +1,49 @@
+#pragma once
+#include "yyc.h"
+
+enum {
+    OBJ_PARENT_FIGHTER = 420,
+    OBJ_PARENT_SKILL = 428,
+    OBJ_CUSTOM_FIGHTER = 491,
+    OBJ_ZOMBIE = 688,
+    OBJ_TOXIC_ZOMBIE = 689,
+    OBJ_EMERALD_BOT = 690,
+};
+
+enum {
+    CHEAT_INFINITE_MANA = 1u << 0,
+    CHEAT_INFINITE_HP = 1u << 6,
+    CHEAT_IMMUNITY = 1u << 7,
+};
+
+int online_mode(void);
+bool local_cheat_enabled(unsigned bit);
+CInstance *fight_instance(const RValue *value);
+CInstance *fight_parent(CInstance *fighter);
+bool fight_local_human(CInstance *controller);
+bool fight_local_active(void);
+void fight_set(CInstance *instance, const YYVAR *var, double number);
+void fight_set_bool(CInstance *instance, const YYVAR *var, bool value);
+double fight_get(CInstance *instance, const YYVAR *var);
+double fight_builtin(CInstance *instance, const YYVAR *var);
+void fight_set_builtin(CInstance *instance, const YYVAR *var, double number);
+int fight_local_feedback(CInstance *controller);
+
+void creator_step_before(CInstance *s);
+void creator_step_after(CInstance *s);
+void creator_draw_fighter(CInstance *s, CInstance *o);
+void creator_destroy(CInstance *s, CInstance *o);
+bool creator_move_energy(CInstance *s);
+bool creator_reset_moves(CInstance *s, int form);
+int creator_fighter_form(CInstance *s);
+void creator_appearance_save(CInstance *s);
+void creator_appearance_begin(CInstance *s, bool preview, float stride);
+void creator_appearance_end(void);
+void creator_draw_layer(CInstance *s, int sprite, float image, float x, float y,
+                        float xs, float ys, float rotation, int color, float alpha);
+RValue *creator_appearance_palette(CInstance *, CInstance *, RValue *, int, RValue **, GML_Script);
+void fight_draw_notice(CInstance *s, const char *text, int color);
+void poison_pulse(CInstance *s, CInstance *controller, double damage);
+void poison_draw(CInstance *s, unsigned frame, float opacity);
+void fight_melee(CInstance *s, CInstance *o, int sprite, double reach, double y,
+                 double damage, bool heavy, int color);

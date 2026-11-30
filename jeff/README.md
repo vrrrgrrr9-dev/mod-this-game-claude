@@ -1,5 +1,59 @@
 # Jeff, Black Holing Scyther and Grey — new fighters for the WOTU Coco mod
 
+## v19.5 Creator colors
+
+- Imported combos, sub-combos, and skills use their selected slot colors
+  for hits and projectiles in local fights.
+- Effects 3 and 4 can apply the game's colored outline. The first
+  available outline uses the shader. Additional outlines use tinted glows.
+- Account backups include the second appearance layers, original move
+  choices, and imported body and walking PNGs.
+
+## v19.4 Creator fixes
+
+- The Creator preview uses the same appearance drawing as local combat.
+  It displays the second layers, imported bodies, and selected walking strip.
+- Deleting a character also clears its saved move choices. A replacement
+  made in that slot starts with the stock moves.
+- The PNG picker recovers its pending document request when Android
+  recreates the screen. Narrow sprite imports remain visible.
+- Removing a fighter during a weapon cinematic restores damage and attack
+  controls to its surviving controller.
+
+## v19.3 Creator Update
+
+- **Body PNG** and **Walk PNG** are in the Creator's scrolling appearance
+  list after Body and Pose. Pick an image through Android's file picker.
+  Use a transparent PNG for the body, or a horizontal PNG strip with
+  2–12 square frames for the walk. The importer fits each cell to 64 × 64
+  with its feet at the bottom. Files can be up to 8 MB and 512 pixels per
+  frame. Each import applies to the open form. Use **Use default** to reset it.
+- Hair, Face, Top, Mask, Hat, Over Top, Design, Overall, Back, Bottom and
+  Feet each have a second row next to their original row. Each second row
+  uses the same item strip and has its own color. Press **Save** to keep
+  the second layers on the current form.
+- Use **Shield + Skill** with a full mana bar and an opponent within
+  range for weapon cinematics in offline fights. The eight non-bow
+  styles use the equipped weapon's art. The bow uses Inferno Arrow.
+- The six original-move selectors contain 69 textured choices. Scroll
+  the item strip past the stock choices. Saving binds each selection to
+  the edited form, including the first custom character.
+- Emerald Bot replaces Cosmic Frog in the offline roster. It has its
+  own card and walking art, a rail shot, and a shock pulse. Select it as
+  a CPU opponent in Training or play it yourself.
+
+### Rebuild v19.3 from the signed v18.1 APK
+
+Use the same signing certificate as your installed copy. The Android
+tools directory must contain `android.jar`, `ecj.jar`, and `r8.jar`.
+
+```sh
+python jeff/build/build_android.py <android-tools> <java-output>
+python jeff/build/rebuild_from_apk.py <v18.1.apk> <output> jeff/rebuild_metadata <keydir> \
+  classes5.dex=<java-output>/dex/classes.dex
+```
+
+
 Jeff is drawn from the original artwork (`art/jeff_reference.jpg`): the drawing is cut into its
 parts (head + ears + snout, eyes, body, bandana, tail, arms, feet) and re-posed for every frame as
 64-px-scale pixel art with 1 px outlines, i.e. the same size/look as the game's fighters
@@ -203,16 +257,15 @@ teleports, clones and now and then while idle.
 | Skill | **Glitch Axe**: a two-handed glitch axe materialises in his hands; he coils low with it trailing behind, then swings it up from the floor (sparks as it scrapes) through the opponent and overhead, launching them high into the air (they fly and fall). The axe glitches away as he settles |
 | Down + skill | **Element Overload**: ice prison, fire pillar, glitch spear rain |
 | **Double-tap shield** | **Bow stance** on / off: a glitch bow forms in his hand out of fire and pixels (or breaks up into pixels). He keeps it while he moves and guards; his attacks are unchanged. |
-| Shield + skill in the bow stance (full bar) | **INFERNO ARROW** (380 frames, 6.3 s): fire spirals into his bow hand, then a close-up: a giant bow of fire forms in his hand, embers peeling off it, and he draws it to the cheek while the flame at the arrowhead swells. Release: a burst at the nock and the camera whips after the arrow; it streaks low over a dusty plain through white speed rings, tearing the ground up into dust. It strikes: an orange flash over a dark red dome, then a yellow card with ink focus lines. From straight above the crater rips open (molten cracks, a ragged dust shock ring, rocks blasted up at the camera). White-out: a black spike of earth thrown up. A cel-shaded mushroom cloud rises over the plain, rocks flying on arcs, a shock ring racing along the ground. Back down to the fight: one huge unblockable blow (launch + knockdown), and the cloud still stands behind the opponent. Not an instant K.O. The CPU picks either ultimate. |
+| Shield + skill in the bow stance (full bar) | **INFERNO ARROW** (380 frames, 6.3 s): fire spirals into his bow hand as he nocks an arrow and takes a first pull on the string, then a close-up: a giant bow of fire forms in his hand, embers peeling off it. His fingers hook the string and he draws it back in two heavy heaves, elbow rising behind him, the arrow sliding back through the bow and the limbs bending, until his hand anchors at his jaw; he holds, the bow arm trembling, while the flame at the arrowhead swells at the grip. Release: his fingers flick open, the string snaps forward and the limbs spring back, a burst at the nock, and the camera whips after the arrow; it streaks low over a dusty plain through white speed rings, tearing the ground up into dust. It strikes: an orange flash over a dark red dome, then a yellow card with ink focus lines. From straight above the crater rips open (molten cracks, a ragged dust shock ring, rocks blasted up at the camera). White-out: a black spike of earth thrown up. A cel-shaded mushroom cloud rises over the plain, rocks flying on arcs, a shock ring racing along the ground. Back down to the fight: one huge unblockable blow (launch + knockdown), and the cloud still stands behind the opponent. Not an instant K.O. The CPU picks either ultimate. |
 | Shield + skill (full bar) | **MOONFALL** (500 frames, 8.3 s at 60 fps): Grey reaches up and the sky tears open (glitch lightning, the picture jolting); the Moon glitches into it, huge, and the ground convulses with the tides it raises. The camera climbs through the cloud deck and out of the atmosphere (the horizon, the thin blue limb, the stars) and pulls back to the whole system: Earth and Moon at their real size ratio, the Moon darker than the Earth as in every photo of the two. Teleported inside the Roche limit, the Moon falls freely on a real Kepler orbit (it swings in from the side and strikes at 38 degrees, the likeliest angle), stretched toward the Earth by tides, cracking and shedding a stream of debris; in the last moments whole chunks break off its Earth-facing side and strike first. Contact in slow motion: a jetting flash, a plume of rock vapour rising and cooling from white-hot to smoke, the Moon ploughing in and flattening, the camera holding on it as a crust wave sweeps the whole globe (its shock front following the ragged edge of the melt) and leaves a magma ocean behind it, the air over the melted limb glowing orange, molten ejecta on ballistic arcs under inverse-square gravity (the fastest escape), splashes where they fall back, and a debris disc spreading round the planet with Kepler shear. White-out, back down: the battlefield is now a lava world for the rest of the match (a burning sky with the debris ring arcing over it, volcanoes with lava rivers, cooled basalt with glowing cracks underfoot, embers, ash, volcanic lightning), and one huge unblockable blow lands. Not an instant K.O. |
 
 The framework's `sprite_index` values for Grey are tiny invisible marker strips, one per state
 (stand, walk, run, jump, fall, crouch, defend, charge, hurt, knocked down), so the game's own logic
 sees normal sprites. Grey reads them to pick his pose. Effects are pixel art from
-`art/grey/fx.py` (fire reuses Jeff's flame renderer with the sun palette). His four sounds
-(glitch, clone, ice, crash) follow the same rules as the other fighters' streams, with at most 2
-alive. Offline only, like Jeff and Scyther. Stats: HP 2200, damage 47, walk 3.6, run 8.4, skill
-costs 55 / 50.
+`art/grey/fx.py` (fire reuses Jeff's flame renderer with the sun palette). Grey loads his four
+sounds (glitch, clone, ice, crash) into memory and plays at most two of them at once.
+Offline only, like Jeff and Scyther. Stats: HP 2200, damage 47, walk 3.6, run 8.4, skill costs 55 / 50.
 
 **Effects layer** (all in `src/grey.c`, drawn every frame in this order):
 * ground marks: scorch under fire explosions, frost under ice, both fade out over a few seconds;
@@ -277,6 +330,95 @@ What changed:
   and sine helpers are bounded, and Create starts from a clean state.
 
 This is not confirmed on a phone yet.
+
+### v16: the streams' pitch (Event Horizon Cleave again, and Grey's Fatal Glitch)
+
+Two more screen recordings (v15): Scyther's Event Horizon Cleave froze and closed again, about 20
+frames after the slam, with the second event already gone; and Grey froze and closed on the first
+frames of Fatal Glitch (combo A's last hit). Every freeze, in both videos and in the earlier reports,
+came where one of our streamed sounds was playing slowed down: the cleave plays its slash and rip
+streams at pitch 0.8 (with the Orbit Reap spin at 0.95 still going), Fatal Glitch starts the glitch
+stream at 0.9. The same streams at pitch 1 or above played in the same matches without trouble
+(Clone Cut's glitch at 1.2, Frost Rise's ice at 1.0). A stream decodes on its own thread, and a slowed
+voice makes the game's audio pull its samples differently, so:
+
+* our streamed sounds (all three fighters) now always play at their own pitch; only the game's own
+  sounds, which are in memory, are pitched. A test checks it: 193 streams in the full run, none
+  pitched (the v15 build fails it).
+* at most 2 of a fighter's streams play at once (Scyther had 3 going when it froze), and Jeff, like the
+  others, starts at most one new stream per frame.
+
+### v17 buffered effects
+
+Event Horizon Cleave and Fatal Glitch use the original sound effects decoded
+into memory. All 21 custom effects for Jeff, Scyther and Grey use the same
+loader. It checks each buffer before registering it and plays a stock game
+sound if the clip fails to load. ARM64 tests exercise both finishers, verify
+that the buffers stay alive and simulate missing or malformed audio. Android
+device playback still needs verification.
+
+### v19.2 character cards, Creator moves, and Cosmic Frog
+
+- Ten added fighters have 48 × 77 roster cards. Each card keeps its own
+  portrait and fits its name inside the footer.
+- The Creator's six existing tabs now have 69 additional cards based on
+  original moves from 14 fighters. Use the arrow to scroll past the stock
+  options. Each of the two Combo, Sub Combo, and Skill slots accepts the
+  cards for its category. The old button over the Name field is gone.
+- Move selections save per form when you press Save. The original two
+  combo presets migrate automatically when that form is loaded.
+- Zombie, Toxic Zombie, and Cosmic Frog initialize the voice fields used
+  by ordinary hits. Training dummies keep the damage they take, and the
+  Infinite HP setting only protects the player.
+- Cosmic Frog has 5,400 HP, 112 base damage, faster movement, new stances,
+  and separate comet tongue and nova animations and attacks.
+
+Rebuild using the matching signed v18.1 APK, the bundled metadata, and a
+Pillow installation. `jeff/build/rebuild_from_apk.py` builds the cards
+directly from the supplied APK's portraits and fighter textures.
+
+### v19.1 Training fixes
+
+- Cosmic Frog and Toxic Zombie use the correct fighter, portrait and sprites
+  when the runner returns a typed object ID.
+- The added fighters always use the stock movement and input step. The poison
+  aura follows the match controller's end-of-match state and the global pause.
+- Creator walking and combo sprites, No Knockback, and Training dummy health
+  accept the runner's typed IDs.
+
+The APK uses the same package and signing certificate as v19. To rebuild it,
+run `python jeff/build/rebuild_from_apk.py <v19.apk> <out> jeff/rebuild_metadata <keydir>`.
+
+### v19 offline Creator and roster
+
+- Added Zombie, Toxic Zombie and Cosmic Frog to offline character select.
+- Effects 3 and 4 save independent palette picks. Their particles use the
+  chosen tint, with a tinted glow for effects that would use a screen shader.
+- Bot damage uses the active controller. In Training, a CPU with overflowing
+  health uses its battle base HP, or 100,000 HP when the base also overflows.
+- Custom walking uses the layered character sprites with a cadence that follows
+  the saved Pose and the distance walked.
+- In the Creator, tap **Combo preset** below the preview while editing Combo A
+  or Combo B to cycle Standard, Arashi and Erbito for that slot.
+- **Guard + Down + Punch** cycles Grave Claw and Toxic Flask during a local
+  match. **Guard + Punch** uses the equipped item.
+- **Guard + tap Down** breaks a combo while hurt with a full break meter and
+  surrounds the fighter with a short damaging aura.
+- **Guard + Down + Kick** toggles No Knockback for the current app session.
+  Infinite Mana and Infinite Dash & Jump are available in **Cheats** offline.
+
+Rebuild this release over the v18.1 APK using
+`python jeff/build/rebuild_from_apk.py <v18.1.apk> <out> jeff/rebuild_metadata <keydir>`.
+Use the matching debug signer and the toolchain described above. The source
+archive includes the sprite metadata required for that rebuild.
+
+### v18.1 teleport collision check
+
+The v17 clips reach Phase Step after Spur Vault and the opening glitch
+frames of Fatal Glitch. Both moves now read the active room width and validate
+the fighter's collision bounds before checking the translated hitbox in world
+coordinates. A solid obstacle, a room edge or invalid bounds blocks the blink
+before the fighter moves or turns.
 
 ## CPU opponents
 

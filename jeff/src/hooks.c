@@ -10,7 +10,7 @@
  *     owned. Offline modes only: in online/LAN character select (global.game_gm == 2) they are left
  *     out and a leftover pick is cleared, because the other player's game doesn't have them.
  */
-#include "yyc.h"
+#include "fight.h"
 #include "jeff_assets.h"
 
 #define JEFF_CHAR_ID 1005
@@ -18,6 +18,9 @@
 #define SCY_CHAR_ID 1006
 #define OBJ_SCYTHER 686
 #define GREY_CHAR_ID 1007
+#define ZOMBIE_CHAR_ID 1008
+#define TOXIC_CHAR_ID 1009
+#define EMERALD_BOT_CHAR_ID 1011
 #define OBJ_GREY 687
 #define SPR_SHOP_BACK_HERO 766
 #define MOD_FUNC_COUNT 0xe65        /* table size after the Coco mod's own hook */
@@ -69,10 +72,31 @@ void gml_Object_o_grey_Alarm_3(CInstance *, CInstance *);
 void cust_step(CInstance *, CInstance *);       /* o_plr_custom (the game's custom characters): the bow */
 void cust_draw(CInstance *, CInstance *);
 void cust_draw_gui(CInstance *, CInstance *);
+void cust_destroy(CInstance *, CInstance *);
 void grey_load_assets(CInstance *s);
 int grey_face_sprite(void);
 
-static YYCodeFunc g_funcs[MOD_FUNC_COUNT + 32];
+void zombie_create(CInstance *, CInstance *);
+void zombie_step(CInstance *, CInstance *);
+void zombie_draw(CInstance *, CInstance *);
+void zombie_face(CInstance *, CInstance *);
+void zombie_attack(CInstance *, CInstance *);
+void zombie_finish_attack(CInstance *, CInstance *);
+int emerald_bot_face(CInstance *);
+
+
+void creator_appearance_row_create(CInstance *, CInstance *);
+void creator_appearance_row_press(CInstance *, CInstance *);
+void creator_appearance_item_equip(CInstance *, CInstance *);
+void creator_appearance_item_buy(CInstance *, CInstance *);
+void creator_appearance_item_draw(CInstance *, CInstance *);
+
+static YYCodeFunc g_funcs[MOD_FUNC_COUNT + 41];
+
+void creator_stock_event(int code, CInstance *s, CInstance *o) {
+    if (code >= 0 && code < MOD_FUNC_COUNT && g_funcs[code].func)
+        ((GML_Event)g_funcs[code].func)(s, o);
+}
 int g_jeff_func_base = -1;     /* 0xe65 when everything went as planned (for debugging) */
 
 static void add(int *n, const char *name, void *fn) {
@@ -119,6 +143,18 @@ void jeff_initllvm(char *vars) {
     add(&n, "gml_Object_o_plr_custom_Step_mod", (void *)cust_step);                   /* 0xe7f */
     add(&n, "gml_Object_o_plr_custom_Draw_mod", (void *)cust_draw);                   /* 0xe80 */
     add(&n, "gml_Object_o_plr_custom_Draw_64_mod", (void *)cust_draw_gui);            /* 0xe81 */
+    add(&n, "gml_Object_o_player_zombie_Create_0", (void *)zombie_create);              /* 0xe82 */
+    add(&n, "gml_Object_o_player_zombie_Step_0", (void *)zombie_step);                  /* 0xe83 */
+    add(&n, "gml_Object_o_player_zombie_Draw_0", (void *)zombie_draw);                  /* 0xe84 */
+    add(&n, "gml_Object_o_player_zombie_Alarm_0", (void *)zombie_face);                 /* 0xe85 */
+    add(&n, "gml_Object_o_player_zombie_Alarm_3", (void *)zombie_attack);               /* 0xe86 */
+    add(&n, "gml_Object_o_player_zombie_Alarm_2", (void *)zombie_finish_attack);        /* 0xe87 */
+    add(&n, "gml_Object_o_plr_custom_Destroy_mod", (void *)cust_destroy);           /* 0xe88 */
+    add(&n, "gml_Object_o_creator_layer_Create_0", (void *)creator_appearance_row_create);    /* 0xe89 */
+    add(&n, "gml_Object_o_creator_layer_Mouse_7", (void *)creator_appearance_row_press);     /* 0xe8a */
+    add(&n, "gml_Object_o_creator_item_Mouse_7", (void *)creator_appearance_item_equip);     /* 0xe8b */
+    add(&n, "gml_Object_o_creator_item_Mouse_4", (void *)creator_appearance_item_buy);       /* 0xe8c */
+    add(&n, "gml_Object_o_creator_item_Draw_0", (void *)creator_appearance_item_draw);       /* 0xe8d */
     *(YYCodeFunc **)(vars + 0x28) = g_funcs;
     *(int *)(vars + 0x14) = n;
 }
@@ -170,6 +206,20 @@ RValue *jeff_get_char(CInstance *s, CInstance *o, RValue *ret, int argc, RValue 
         if (ret) { rv_free(ret); *ret = rv_undef(); }
         return ret;
     }
+    if (s && !online_mode() && id == EMERALD_BOT_CHAR_ID) {
+        put_char(s, "Emerald Bot", "Jade Sentinel", OBJ_EMERALD_BOT, emerald_bot_face(s),
+                 3200, 68, 15, 74, 78);
+        if (ret) { rv_free(ret); *ret = rv_undef(); }
+        return ret;
+    }
+    if (s && !online_mode() && (id == ZOMBIE_CHAR_ID || id == TOXIC_CHAR_ID)) {
+        if (id == TOXIC_CHAR_ID)
+            put_char(s, "Toxic Zombie", "Poison Aura", OBJ_TOXIC_ZOMBIE, 2304, 1850, 38, 8, 28, 58);
+        else
+            put_char(s, "Zombie", "The Shambler", OBJ_ZOMBIE, 2294, 2100, 43, 9, 19, 63);
+        if (ret) { rv_free(ret); *ret = rv_undef(); }
+        return ret;
+    }
     return mod_get_char_hook(s, o, ret, argc, args);
 }
 
@@ -210,7 +260,7 @@ static void charsel_add(int char_id) {
 #define GM_ONLINE 2              /* global.game_gm set by the main menu's Online button (LAN is under it) */
 #define ONLINE_SLOTS 2           /* online is 1v1: game_plrchar[1] = this player, [2] = the opponent */
 
-static int online_mode(void) {
+int online_mode(void) {
     RValue *gm = g_pGlobal ? var_slot_r(g_pGlobal, g_VAR_game_gm.id) : 0;
     return gm && (int)rv_num(gm) == GM_ONLINE;
 }
@@ -222,7 +272,7 @@ static void clear_mod_picks(void) {
     if (!pc || (pc->kind & KIND_MASK) != VALUE_ARRAY) return;
     for (int i = 1; i <= ONLINE_SLOTS; i++) {
         int obj = (int)gget_i(&g_VAR_game_plrchar, i);
-        if (obj == OBJ_JEFF || obj == OBJ_SCYTHER || obj == OBJ_GREY) gset_i(&g_VAR_game_plrchar, i, -1);
+        if (obj >= OBJ_JEFF && obj <= OBJ_EMERALD_BOT) gset_i(&g_VAR_game_plrchar, i, -1);
     }
 }
 
@@ -231,6 +281,9 @@ void jeff_charsel_ext(CInstance *s) {
     mod_charsel_ext(s);
     if (!g_pGlobal) return;
     if (online_mode()) { clear_mod_picks(); return; }
+    charsel_add(EMERALD_BOT_CHAR_ID);
+    charsel_add(TOXIC_CHAR_ID);
+    charsel_add(ZOMBIE_CHAR_ID);
     charsel_add(GREY_CHAR_ID);               /* each insert goes to the front: Jeff, Scyther, Grey, ... */
     charsel_add(SCY_CHAR_ID);
     charsel_add(JEFF_CHAR_ID);
@@ -260,6 +313,10 @@ void jeff_charsel_ext(CInstance *s) {
 extern unsigned coco_cheat_word;             /* jeff.ld: the mod's cheat word */
 static unsigned g_cheats_user = COCO_CHEATS_DEFAULT;   /* what the player picked */
 int g_cheats_online;                         /* online as last seen by the game thread (read by the shim below) */
+
+bool local_cheat_enabled(unsigned bit) {
+    return !online_mode() && (__atomic_load_n(&coco_cheat_word, __ATOMIC_ACQUIRE) & bit) != 0;
+}
 
 static void cheats_put(unsigned v) { __atomic_store_n(&coco_cheat_word, v, __ATOMIC_RELEASE); }
 

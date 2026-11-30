@@ -30,7 +30,7 @@
  * movement/inputs, combos run through alarm[3]/alarm[2] like every original character, and hits
  * are o_mask_hit hitboxes (scr_combo_normal), so blocking, knockback and KO behave normally.
  */
-#include "yyc.h"
+#include "mod_audio.h"
 #include "jeff_assets.h"
 
 #define JEFF_CHAR_ID   1005
@@ -213,17 +213,20 @@ static double play_v(CInstance *s, int snd, double pitch) {
     return v;
 }
 static void play(CInstance *s, int snd, double pitch) { play_v(s, snd, pitch); }
-/* our sounds are OGG files opened with audio_create_stream (each playing copy decodes on its own
-   thread): never two copies of the same one at once, at most 3 of ours alive */
+/* Keep one copy of each effect and at most two effects playing at a time. */
 static double g_jeff_voice[S_COUNT];
+static unsigned g_jeff_frame, g_jeff_last_start = 0xffffffffu;   /* (frame: counted in Step) */
 static void play_custom(CInstance *s, int which, double pitch) {
+    (void)pitch;                                       /* custom effects use their recorded pitch */
     if (which < 0 || which >= S_COUNT || g_jeff_snd[which] < 0) return;
+    if (g_jeff_last_start == g_jeff_frame) return;       /* one new effect per frame */
     if (voice_playing(s, g_jeff_voice[which])) return;
     int alive = 0;
     for (int k = 0; k < S_COUNT; k++) if (voice_playing(s, g_jeff_voice[k])) alive++;
-    if (alive >= 3) return;
-    double v = play_v(s, g_jeff_snd[which], pitch);
+    if (alive >= 2) return;
+    double v = play_v(s, g_jeff_snd[which], 1.0);
     g_jeff_voice[which] = v > 0 ? v : 0;
+    g_jeff_last_start = g_jeff_frame;
 }
 
 static void blend(CInstance *s, int mode) {
@@ -265,14 +268,13 @@ void jeff_load_assets(CInstance *s) {
         rv_free(&r);
         rv_free(&a[0]);
     }
+    static const int fallback[S_COUNT] = {
+        [S_CRACK1] = SND_STRONG1, [S_CRACK2] = SND_STRONG2, [S_CRACK3] = SND_THUNDER,
+        [S_KO] = SND_KO, [S_FLAME] = SND_WOOSH3, [S_METEOR] = SND_DARKEXPLOSION,
+        [S_HOLE] = SND_SUSPENSE, [S_POWER] = SND_MAGIC3, [S_NUKE] = SND_EXPLOSION_MEGA,
+    };
     for (int i = 0; i < S_COUNT; i++) {
-        RValue r = rv_undef();
-        RValue a;
-        YYCreateString(&a, k_sounds[i]);
-        F_AudioCreateStream(&r, s, s, 1, &a);
-        g_jeff_snd[i] = (r.kind & KIND_MASK) == VALUE_UNDEFINED ? -1 : (int)rv_num(&r);
-        rv_free(&r);
-        rv_free(&a);
+        g_jeff_snd[i] = load_mod_sound(s, k_sounds[i], fallback[i]);
     }
     /* the character select screen previews characters with their object's sprite */
     if (g_jeff_spr[A_PREVIEW] >= 0) {
@@ -1300,6 +1302,7 @@ static void special_abort(CInstance *s, Jeff *j) {
 /* ------------------------------------------------------------------------------------------ */
 void gml_Object_o_jeff_Step_0(CInstance *s, CInstance *o) {
     Jeff *j = slot(s, true);
+    g_jeff_frame++;
     j->aura_t++;
     if (j->fail_t > 0) j->fail_t--;
     if (j->sw_cool > 0) j->sw_cool--;

@@ -34,7 +34,7 @@ def header(assets):
     o.append('};')
     o.append('static const char k_scy_sounds[SCS_COUNT][24] = {')
     for n in sounds:
-        o.append(f'    "scyther_{n}.ogg",')
+        o.append(f'    "scyther_{n}.pcm",')
     o.append('};')
     # per-frame weapon metadata for the body animations
     o.append('typedef struct { int16_t gx, gy, ang; uint8_t fl, pad; } ScyFrame;')

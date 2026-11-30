@@ -1,8 +1,8 @@
 """Build the WOTU Coco mod + Jeff + Black Holing Scyther + Grey APK in one go.
 
 usage:
-  python build.py --apk WOTU_COCO69.apk --out <dir>
-  python build.py --parts WOTU_COCO69.apk.xz.part01 ... part05 --out <dir>
+  python build.py --apk WOTU_COCO69.apk --out <dir> --android-tools <dir>
+  python build.py --parts WOTU_COCO69.apk.xz.part01 ... part05 --out <dir> --android-tools <dir>
 
 needs: python3 (numpy, pillow, scipy), clang + ld.lld (any recent LLVM), binutils nm, ffmpeg (libvorbis),
        java + uber-apk-signer.jar (--signer, default: <out>/uber-apk-signer.jar)
@@ -19,8 +19,9 @@ SRC = os.path.join(ROOT, 'src')
 sys.path.insert(0, os.path.join(ROOT, 'art'))
 sys.path.insert(0, HERE)
 import apksig
+from pcm_audio import stage_effects
 
-CFLAGS = ['--target=aarch64-linux-android21', '-O2', '-std=gnu11', '-ffreestanding', '-fno-builtin',
+CFLAGS = ['--target=aarch64-linux-android21', '-O2', '-std=gnu11', '-ffreestanding', '-fno-builtin', '-fno-math-errno',
           '-fno-pic', '-fno-pie', '-mcmodel=small', '-ffixed-x18', '-fno-stack-protector', '-fno-exceptions',
           '-fno-unwind-tables', '-fno-asynchronous-unwind-tables', '-fno-common', '-Wall', '-Wextra',
           '-Wno-unused-parameter', '-Wno-unused-function']
@@ -58,8 +59,13 @@ def build_native(work, libyoyo, assets, droid):
     run([sys.executable, '-I', os.path.join(HERE, 'gen_engine.py'), libyoyo,
          os.path.join(gen, 'engine.ld'), os.path.join(gen, 'engine_vars.h')])
     run([sys.executable, '-I', os.path.join(HERE, 'gen_stage.py'), droid, os.path.join(gen, 'stage_decor.h')])
+    run([sys.executable, '-I', os.path.join(ROOT, 'art', 'creator_cards.py'),
+         '--header', os.path.join(gen, 'creator_moves.h')])
+    from appearance_assets import build_header
+    build_header(droid, os.path.join(gen, "creator_appearance.h"), os.path.join(gen, "engine.ld"))
     objs = []
-    for c in ('jeff.c', 'scyther.c', 'grey.c', 'hooks.c', 'libc.c'):
+    for c in ('jeff.c', 'scyther.c', 'grey.c', 'hooks.c', 'combat.c', 'creator.c',
+              'creator_combos.c', 'creator_appearance.c', 'namecards.c', 'zombie.c', 'libc.c'):
         o = os.path.join(gen, c[:-2] + '.o')
         run(['clang'] + CFLAGS + ['-I', gen, '-I', SRC, '-c', os.path.join(SRC, c), '-o', o])
         objs.append(o)
@@ -86,7 +92,7 @@ def repack(src_apk, out_apk, replace, add_dir):
             zi.external_attr = info.external_attr
             zout.writestr(zi, data)
         for f in sorted(os.listdir(add_dir)):
-            if not f.endswith(('.png', '.ogg')):           # build metadata stays out of the APK
+            if not f.endswith(('.png', '.ogg', '.pcm')):   # build metadata stays out of the APK
                 continue
             zi = zipfile.ZipInfo('assets/' + f, (2026, 11, 24, 0, 0, 0))
             zi.compress_type = zipfile.ZIP_STORED
@@ -99,6 +105,7 @@ def main():
     g.add_argument('--apk'); g.add_argument('--parts', nargs='+')
     ap.add_argument('--out', required=True)
     ap.add_argument('--signer')
+    ap.add_argument('--android-tools', required=True, help='folder with android.jar, ecj.jar and r8.jar')
     ap.add_argument('--assets', help='reuse an already rendered assets dir (skips the art build)')
     args = ap.parse_args()
     work = os.path.abspath(args.out); os.makedirs(work, exist_ok=True)
@@ -118,6 +125,10 @@ def main():
         run([sys.executable, '-I', os.path.join(ROOT, 'art', 'scyther', 'build_art.py'), assets])
         run([sys.executable, '-I', os.path.join(ROOT, 'art', 'grey', 'build_art.py'), assets])
 
+    run([sys.executable, '-I', os.path.join(ROOT, 'art', 'creator_items.py'),
+         os.path.join(assets, 'creator_items.png')])
+    run([sys.executable, '-I', os.path.join(ROOT, 'art', 'emerald_bot.py'), assets])
+    run([sys.executable, '-I', os.path.join(ROOT, 'art', 'creator_cards.py'), apk, droid_in, assets])
     elf = build_native(work, lib_in, assets, droid_in)
     lib_out = os.path.join(work, 'libyoyo.so')
     droid_out = os.path.join(work, 'game.droid')
@@ -125,16 +136,10 @@ def main():
     run([sys.executable, '-I', os.path.join(HERE, 'droidpatch.py'), droid_in, droid_out])
 
     replace = {'lib/arm64-v8a/libyoyo.so': lib_out, 'assets/game.droid': droid_out}
-    import dexpatch                                    # the user's save-recovery fix (classes5.dex)
-    if dexpatch.DEX in z.namelist():
-        fixed = dexpatch.patch(z.read(dexpatch.DEX))
-        if fixed is not None:
-            dex_out = os.path.join(work, dexpatch.DEX)
-            open(dex_out, 'wb').write(fixed)
-            replace[dexpatch.DEX] = dex_out
-            print('save-recovery fix applied to', dexpatch.DEX)
-        else:
-            print('save-recovery fix: code not found, classes5.dex left as is')
+    from build_android import java
+    from pathlib import Path
+    replace['classes5.dex'] = java(Path(args.android_tools), Path(work) / 'android')
+    stage_effects(assets, assets)
     unsigned = os.path.join(work, 'WOTU_COCO69_Jeff-unsigned.apk')
     repack(apk, unsigned, replace, assets)
     signer = args.signer or os.path.join(work, 'uber-apk-signer.jar')

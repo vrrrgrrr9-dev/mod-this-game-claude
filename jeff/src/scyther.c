@@ -25,7 +25,8 @@
  * Built on the game's own character framework like the original roster: scr_plr_step drives
  * movement/inputs, alarm[3]/alarm[2] run the combo chain, hits are o_mask_hit hitboxes.
  */
-#include "yyc.h"
+#include "mod_audio.h"
+#include "blink.h"
 #include "scyther_assets.h"
 #include "stage_decor.h"
 
@@ -241,20 +242,18 @@ static bool voice_playing(CInstance *s, double v) {
     if (v <= 0) return false;
     return fcall1_audio(s, v);
 }
-/* our sounds are OGG files opened with audio_create_stream: every copy that plays decodes on its
-   own thread.  So: never two copies of the same stream at once, at most 3 of ours alive, at most one
-   new one per frame, and the pitch is only set on a voice that really started (the game's own
-   sounds are not limited). */
+/* Keep one copy of each effect and at most two effects playing at a time. */
 static double g_scy_voice[SCS_COUNT];
 static unsigned g_scy_tick, g_scy_last_start = 0xffffffffu;   /* (tick: Step count, see Step_0) */
 static void play_c(CInstance *s, int which, double pitch) {
+    (void)pitch;                                       /* custom effects use their recorded pitch */
     if (which < 0 || which >= SCS_COUNT || g_scy_snd[which] < 0) return;
-    if (g_scy_last_start == g_scy_tick) return;          /* one new stream per frame */
+    if (g_scy_last_start == g_scy_tick) return;          /* one new effect per frame */
     if (voice_playing(s, g_scy_voice[which])) return;
     int alive = 0;
     for (int k = 0; k < SCS_COUNT; k++) if (voice_playing(s, g_scy_voice[k])) alive++;
-    if (alive >= 3) return;
-    double v = play_v(s, g_scy_snd[which], pitch);
+    if (alive >= 2) return;
+    double v = play_v(s, g_scy_snd[which], 1.0);
     g_scy_voice[which] = v > 0 ? v : 0;
     g_scy_last_start = g_scy_tick;
 }
@@ -358,14 +357,13 @@ void scyther_load_assets(CInstance *s) {
         rv_free(&r);
         rv_free(&a[0]);
     }
+    static const int fallback[SCS_COUNT] = {
+        [SCS_SLASH] = SND_WOOSH3, [SCS_RIP] = SND_THUNDER, [SCS_SPIN] = SND_WOOSH2,
+        [SCS_BH] = SND_SUSPENSE, [SCS_COLLAPSE] = SND_DARKEXPLOSION, [SCS_BEAM] = SND_MAGIC3,
+        [SCS_SHATTER] = SND_STRONG2, [SCS_KO] = SND_WINLOSE_IMPACT,
+    };
     for (int i = 0; i < SCS_COUNT; i++) {
-        RValue r = rv_undef();
-        RValue a;
-        YYCreateString(&a, k_scy_sounds[i]);
-        F_AudioCreateStream(&r, s, s, 1, &a);
-        g_scy_snd[i] = (r.kind & KIND_MASK) == VALUE_UNDEFINED ? -1 : (int)rv_num(&r);
-        rv_free(&r);
-        rv_free(&a);
+        g_scy_snd[i] = load_mod_sound(s, k_scy_sounds[i], fallback[i]);
     }
     if (g_scy_spr[SC_PREVIEW] >= 0) {               /* select-screen preview = the object's sprite */
         RValue r = rv_undef();
@@ -1007,17 +1005,6 @@ static void step_vault(CInstance *s, Scy *j, int t) {        /* Spur Vault: vaul
     }
     if (t == 25) squash(j, 1.12f, 0.9f);
 }
-/* can the rooster stand at (x, y)? no solid there and inside the room */
-static bool free_at(CInstance *s, float x, float y) {
-    RValue r = rv_undef();
-    RValue a[3] = { rv_real(x), rv_real(y), rv_real(OBJ_PARENT_SOLID) };
-    F_PlaceMeeting(&r, s, s, 3, a);
-    bool hit = rv_num(&r) > 0.5;
-    rv_free(&r);
-    float rw = (float)sget(s, &g_VAR_room_width);
-    if (rw > 100 && (x < 16 || x > rw - 16)) return false;
-    return !hit;
-}
 /* blink through the opponent to his other side and turn round (Phase Step) */
 static void blink(CInstance *s, Scy *j) {
     float x = sx_(s), y = sy_(s);
@@ -1026,10 +1013,12 @@ static void blink(CInstance *s, Scy *j) {
     int tid = -1;
     CInstance *e = nearest_enemy(s, &tid, 200, 90);
     float nx = e ? (float)sget(e, &g_VAR_x) + j->dir * 30 : x + j->dir * 56;
-    if (free_at(s, nx, y)) bset(s, &g_VAR_x, nx);
-    if (e) {                                                  /* he is behind us now: turn round */
-        j->dir = -j->dir;
-        bset(s, &g_VAR_image_xscale, j->dir);
+    if (blink_destination_clear(s, nx, OBJ_PARENT_SOLID)) {
+        bset(s, &g_VAR_x, nx);
+        if (e) {                                              /* he is behind us now: turn round */
+            j->dir = -j->dir;
+            bset(s, &g_VAR_image_xscale, j->dir);
+        }
     }
     play(s, SND_MAGIC3, 1.5);
     j->blink = 0;
@@ -1083,7 +1072,7 @@ static void step_rend(CInstance *s, Scy *j, int t) {         /* Singular Rend: t
         CInstance *e = nearest_enemy(s, &tid, 260, 140);
         float nx = sx_(s) + j->dir * 90;
         if (e) nx = (float)sget(e, &g_VAR_x) + j->dir * 34;
-        if (free_at(s, nx, sy_(s))) {
+        if (blink_destination_clear(s, nx, OBJ_PARENT_SOLID)) {
             bset(s, &g_VAR_x, nx);
             j->dir = -j->dir;
             bset(s, &g_VAR_image_xscale, j->dir);

@@ -26,7 +26,9 @@
  * alarm[3] / alarm[2], hits are o_mask_hit hitboxes.  The framework's sprite_index values are tiny
  * invisible marker strips, one per state, so the game's logic sees normal sprites.
  */
-#include "yyc.h"
+#include "mod_audio.h"
+#include "fight.h"
+#include "blink.h"
 #include "grey_assets.h"
 #include "grey_moves.h"
 #include "stage_decor.h"
@@ -246,8 +248,7 @@ static float atan2f_(float y, float x) {
     return y < 0 ? -r : r;
 }
 
-/* sounds: the game's own are in memory; ours (4) are streams - one copy each at a time, at most 2
-   alive, at most one new per frame, and the pitch only on a voice that really started */
+/* Pitch only a voice that started successfully. */
 static double play_v(CInstance *s, int snd, double pitch) {
     if (snd < 0) return -1;
     RValue r = rv_undef();
@@ -273,14 +274,16 @@ static bool voice_playing(CInstance *s, double v) {
 }
 static double g_grey_voice[GS_COUNT];
 static unsigned g_grey_last_start = 0xffffffffu;
+/* Keep one copy of each effect and at most two effects playing at a time. */
 static void play_c(CInstance *s, int which, double pitch) {
+    (void)pitch;                                       /* custom effects use their recorded pitch */
     if (which < 0 || which >= GS_COUNT || g_grey_snd[which] < 0) return;
     if (g_grey_last_start == g_grey_tick) return;
     if (voice_playing(s, g_grey_voice[which])) return;
     int alive = 0;
     for (int k = 0; k < GS_COUNT; k++) if (voice_playing(s, g_grey_voice[k])) alive++;
     if (alive >= 2) return;
-    double v = play_v(s, g_grey_snd[which], pitch);
+    double v = play_v(s, g_grey_snd[which], 1.0);
     g_grey_voice[which] = v > 0 ? v : 0;
     g_grey_last_start = g_grey_tick;
 }
@@ -390,16 +393,6 @@ static bool enemies_beaten(CInstance *s) {
     }
     return foes > 0 && down == foes;
 }
-static bool free_at(CInstance *s, float x, float y) {
-    RValue r = rv_undef();
-    RValue a[3] = { rv_real(x), rv_real(y), rv_real(OBJ_PARENT_SOLID) };
-    F_PlaceMeeting(&r, s, s, 3, a);
-    bool hit = rv_num(&r) > 0.5;
-    rv_free(&r);
-    float rw = (float)sget(s, &g_VAR_room_width);
-    if (rw > 100 && (x < 16 || x > rw - 16)) return false;
-    return !hit;
-}
 
 typedef struct { double dmg, hforce, vforce, stun, dur, xs, ys; int mask, hits, knock, defend, fallen, hit_spr, color, snd; } Hit;
 static void spawn_hit(CInstance *s, double x, double y, const Hit *h) {
@@ -456,14 +449,12 @@ void grey_load_assets(CInstance *s) {
         rv_free(&r);
         rv_free(&a[0]);
     }
+    static const int fallback[GS_COUNT] = {
+        [GS_GLITCH] = SND_MAGIC3, [GS_CLONE] = SND_WOOSH3,
+        [GS_ICE] = SND_THUNDER, [GS_CRASH] = SND_DARKEXPLOSION,
+    };
     for (int i = 0; i < GS_COUNT; i++) {
-        RValue r = rv_undef();
-        RValue a;
-        YYCreateString(&a, k_grey_sounds[i]);
-        F_AudioCreateStream(&r, s, s, 1, &a);
-        g_grey_snd[i] = (r.kind & KIND_MASK) == VALUE_UNDEFINED ? -1 : (int)rv_num(&r);
-        rv_free(&r);
-        rv_free(&a);
+        g_grey_snd[i] = load_mod_sound(s, k_grey_sounds[i], fallback[i]);
     }
     for (int t = 0; t < GT_COUNT; t++) {                  /* root motion only where a move travels */
         const GTimeline *T = &k_gtl[t];
@@ -583,18 +574,20 @@ static void layer(CInstance *s, const V2 *J, const int (*b)[2], int nb, float ex
     for (int i = 0; i < nb; i++) bone(s, J[b[i][0]], J[b[i][1]], G_W_LIMB + extra, col, al, 1);
 }
 /* the weapon in his front hand: sword, spear or the giant blade */
+static int g_bow_bare;              /* INFERNO ARROW: the stance bow drawn without its string (drawn pulled instead) */
 static void draw_weapon(CInstance *s, const GPose *p, const V2 *J, float f, float al, int col) {
     int wk = (p->flags >> 2) & 7;                 /* GW_*: 3 bits */
     if (!wk) return;
+    int fo = (wk == GW_BOW && g_bow_bare) ? 4 : 0;
     V2 d = dir_of(p->a[GA_W], p->rot, f);
     float ang = -atan2f_(d.y, d.x) * 57.29578f;
     int a = wk == GW_BOW ? GR_BOW : wk == GW_AXE ? GR_AXE : wk == GW_SPEAR ? GR_SPEAR : GR_SWORD;
     if ((wk == GW_AXE || wk == GW_BOW) && f < 0) {   /* mirrored: the axe's edge leads, the bow's string faces him */
-        spr(s, a, (float)((g_grey_tick / 3) % 4), J[7].x, J[7].y, 1, -1, ang, col, al);
+        spr(s, a, (float)((g_grey_tick / 3) % 4 + fo), J[7].x, J[7].y, 1, -1, ang, col, al);
         return;
     }
     float k = wk == 3 ? 3.2f : 1.0f;
-    spr(s, a, (float)((g_grey_tick / 3) % 4), J[7].x, J[7].y, k, k, ang, col, al);
+    spr(s, a, (float)((g_grey_tick / 3) % 4 + fo), J[7].x, J[7].y, k, k, ang, col, al);
 }
 static float g_extra_w;            /* extra line width for the flat silhouette (the neon glow) */
 /* full = outline + fill, back limbs a shade darker; !full = one flat silhouette (ghosts, chroma, glow) */
@@ -764,7 +757,7 @@ static void run_events(CInstance *s, Grey *j, int tl, int t, int *ev, float bx, 
             if (!en) break;
             float ex = (float)sget(en, &g_VAR_x), ox = sx_(s), oy = sy_(s);
             float nx = ex + j->dir * (q[0] == 0 ? 28.0f : -28.0f);
-            if (!free_at(s, nx, oy)) break;
+            if (!blink_destination_clear(s, nx, OBJ_PARENT_SOLID)) break;
             fx_kind(j, GF_GLITCH, ox, oy - 30, 1.2f, j->dir);
             bset(s, &g_VAR_x, nx);
             if (q[0] == 0) { j->dir = -j->dir; bset(s, &g_VAR_image_xscale, j->dir); }
@@ -2062,12 +2055,163 @@ static void ia_pose(int t, GPose *p) {
     p->a[GA_W] = -90;
 }
 
+/* ---- the archer rig: his hand really on the string --------------------------------------------------
+   The draw is driven, not just posed: each frame the nock point is placed on the arrow line between the
+   string at rest (through the bow's tips) and the anchor at the corner of his jaw, the drawing arm is
+   solved onto it (2-bone IK, elbow behind and high), and the string, the arrow (a fixed length, so it
+   slides back through the bow) and the bow's bend are all derived from that one point. */
+#define IA_BOW_TX 36.0f              /* the fire bow (art/grey/arrow.py firebow): tips 36 px behind the grip, */
+#define IA_BOW_TY 210.0f             /* 210 px above / below it, at rest                                     */
+#define IA_FLEX_DEG 9.5f             /* at full draw each limb bends this far about the grip                 */
+#define IA_SBOW_TX 9.0f              /* his stance bow (fx bow): tips 9 px behind the grip, 28 px along it   */
+#define IA_SBOW_TY 28.0f
+typedef struct { V2 G, tA, tB, nk, head, fw; float draw, flex, open, len; int on; } IARig;
+
+/* how far the string is drawn: 0 = at rest on the brace, 1 = anchored at the jaw */
+static float ia_draw_amt(int t) {
+    if (t < IA_CUT) return 0.32f * ease_io(lin01(t, 8, IA_CUT - 2));    /* in the world: a first pull */
+    int c = t - IA_CUT;
+    if (c < 22) return 0;                                                /* the bow forms; the fingers find the string */
+    if (c < 30) return 0.05f * ease_io(lin01(c, 22, 30));                /* hooked: the slack taken up */
+    if (c < 72) {                                                        /* the draw: heavy, in two heaves */
+        float u = lin01(c, 30, 72);
+        return 0.05f + 0.87f * (ease_io(u) + 0.035f * sinf_(u * 12.566f));
+    }
+    if (c < 80) return 0.92f + 0.08f * ease(2, lin01(c, 72, 80));        /* settling into the anchor */
+    return 1;                                                            /* held */
+}
+/* the bow's bend: follows the draw; on the release the limbs spring forward past straight and ring */
+static float ia_flex(int t) {
+    if (t < IA_LOOSE) return ia_draw_amt(t);
+    float a = (float)(t - IA_LOOSE);
+    return cosf_(a * 1.35f) * expf_(-a / 3.2f);
+}
+/* a vector rotated the way GameMaker rotates a sprite (degrees, counter-clockwise on screen) */
+static V2 ia_rot(float x, float y, float deg) {
+    float r = deg * DEG, c = cosf_(r), s = sinf_(r);
+    V2 v = { x * c + y * s, -x * s + y * c };
+    return v;
+}
+/* the tips of the fire bow round its grip G: each limb drawn rotated about the grip by the bend */
+static void ia_tips(V2 G, float bk, float f, float flex, float grow, V2 *a, V2 *b) {
+    float th = IA_FLEX_DEG * flex;
+    V2 u = ia_rot(-IA_BOW_TX * f * bk, -IA_BOW_TY * grow * bk, th * f);
+    V2 l = ia_rot(-IA_BOW_TX * f * bk, IA_BOW_TY * grow * bk, -th * f);
+    a->x = G.x + u.x; a->y = G.y + u.y; b->x = G.x + l.x; b->y = G.y + l.y;
+}
+/* the string, the nock and the arrow from the grip G and the anchor A (all in one space; bk: px per bow-art
+   px; giant: the fire bow, else his stance bow) */
+static void ia_rig_pts(int t, float f, V2 G, V2 A, float bk, int giant, IARig *r) {
+    float grow = giant ? ease_io(lin01(t, IA_CUT, IA_CUT + 22)) : 1;
+    r->G = G;
+    r->draw = t < IA_LOOSE ? ia_draw_amt(t) : 1;
+    r->flex = giant ? ia_flex(t) : 0;
+    if (giant) ia_tips(G, bk, f, r->flex, grow, &r->tA, &r->tB);
+    else {
+        r->tA.x = r->tB.x = G.x - f * IA_SBOW_TX * bk;
+        r->tA.y = G.y - IA_SBOW_TY * bk; r->tB.y = G.y + IA_SBOW_TY * bk;
+    }
+    V2 brace = { (r->tA.x + r->tB.x) * 0.5f, G.y };                  /* the string at rest */
+    float dx = G.x - A.x, dy = G.y - A.y;
+    r->len = sqrtf_(dx * dx + dy * dy) + (giant ? 7.5f : 5.0f) * (giant ? bk / 0.155f : bk);   /* the arrow: its head just past the grip at full draw */
+    if (t < IA_LOOSE) {
+        r->on = 1; r->open = 0;
+        r->nk.x = brace.x + (A.x - brace.x) * r->draw;
+        r->nk.y = brace.y + (A.y - brace.y) * r->draw;
+    } else {                                                          /* loosed: the string snaps forward and rings */
+        float a = (float)(t - IA_LOOSE);
+        r->on = 0; r->open = ease(2, lin01(a, 0, 5));
+        r->nk.x = brace.x + f * IA_BOW_TX * bk * 0.7f * sinf_(a * 1.7f) * expf_(-a / 5.0f);
+        r->nk.y = brace.y;
+    }
+    float ax = G.x - r->nk.x, ay = G.y - r->nk.y, al = sqrtf_(ax * ax + ay * ay);
+    if (al < 0.001f) { ax = f; ay = 0; al = 1; }
+    r->fw.x = ax / al; r->fw.y = ay / al;                              /* along the arrow, toward its head */
+    r->head.x = r->nk.x + r->fw.x * r->len; r->head.y = r->nk.y + r->fw.y * r->len;
+}
+/* solve the drawing arm so the hand is at N (pose space at the origin, facing f): elbow behind and high */
+static void ia_arm_to(GPose *p, float f, V2 N) {
+    V2 J[12]; fk(p, 0, 0, f, J);
+    V2 S = J[2];
+    float dx = N.x - S.x, dy = N.y - S.y, D = sqrtf_(dx * dx + dy * dy), L = G_L_UARM;
+    if (D > 2 * L - 0.05f) D = 2 * L - 0.05f;
+    if (D < 0.5f) D = 0.5f;
+    float base = atan2f_(dy, dx), c = D / (2 * L), h = atan2f_(sqrtf_(1 - c * c), c);
+    float best = -1e9f; V2 E = S;
+    for (int sgn = -1; sgn <= 1; sgn += 2) {
+        V2 e = { S.x + cosf_(base + sgn * h) * L, S.y + sinf_(base + sgn * h) * L };
+        float sc = -f * (e.x - S.x) - 0.8f * (e.y - S.y);             /* behind him, and up */
+        if (sc > best) { best = sc; E = e; }
+    }
+    float hx = N.x - E.x, hy = N.y - E.y;
+    p->a[GA_UB] = atan2f_(E.y - S.y, (E.x - S.x) * f) * 57.29578f - p->rot;
+    p->a[GA_LB] = atan2f_(hy, hx * f) * 57.29578f - p->rot;
+}
+/* Grey's rig: the pose with the drawing hand on the string (pose space at the origin) */
+static void ia_rig(int t, float f, float bk, int giant, GPose *p, IARig *r) {
+    ia_pose(t < IA_LOOSE ? t : IA_LOOSE - 1, p);
+    V2 J[12]; fk(p, 0, 0, f, J);
+    V2 G = J[7], A = { J[3].x + f * 1.5f, J[3].y + 4.5f };             /* the anchor: the corner of his jaw */
+    V2 G0 = G;
+    if (t > IA_CUT + 76 && t < IA_LOOSE) {                             /* holding at full draw: the bow arm trembles */
+        float tr = 0.35f * lin01(t, IA_CUT + 76, IA_LOOSE);
+        G.x += tr * sinf_(t * 2.3f); G.y += tr * sinf_(t * 3.7f + 1);
+    }
+    ia_rig_pts(t, f, G, A, bk, giant, r);
+    {                                                                  /* the arrow's length: from the steady grip */
+        float lx = G0.x - A.x, ly = G0.y - A.y;
+        r->len = sqrtf_(lx * lx + ly * ly) + (giant ? 7.5f * bk / 0.155f : 5.0f * bk);
+    }
+    if (t < IA_LOOSE) {
+        ia_arm_to(p, f, r->nk);
+        fk(p, 0, 0, f, J);
+        r->nk = J[5];                                                   /* (exactly where the hand ended up) */
+        r->head.x = r->nk.x + r->fw.x * r->len; r->head.y = r->nk.y + r->fw.y * r->len;
+    } else if (t < IA_LAND) {                                          /* the hand flies back off the string, fingers open */
+        GPose a = *p, b, o;
+        ia_arm_to(&a, f, A);
+        base_pose(GPZ_BOW_LOOSE, &b);
+        lerp_pose(&a, &b, ease(6, lin01(t, IA_LOOSE, IA_LOOSE + 6)), &o);
+        o.flags = p->flags; o.a[GA_W] = p->a[GA_W];
+        *p = o;
+    } else ia_pose(t, p);
+}
+/* the drawing hand: a fist behind the string, its hooked fingers a pad just in front of it (the string runs
+   between them); on the release the fingers flick open, fanned back off the string */
+static void ia_hand(CInstance *s, V2 h, V2 fw, float w, float o, float open, float al) {
+    float r = w * 0.95f, rf = r * 0.62f;
+    V2 fp = { h.x + fw.x * r * 0.62f, h.y + fw.y * r * 0.62f };
+    if (open > 0.02f) {
+        for (int i = -1; i <= 1; i++) {
+            V2 d = ia_rot(-fw.x, -fw.y, i * 22.0f - 28.0f * (fw.x > 0 ? 1 : -1));   /* back, and a little up */
+            float l0 = r * 0.5f, l1 = r * (0.5f + 1.2f * open);
+            seg(s, h.x + d.x * l0, h.y + d.y * l0, h.x + d.x * l1, h.y + d.y * l1, w * 0.3f + o * 0.5f, C_LINE, al);
+            seg(s, h.x + d.x * l0, h.y + d.y * l0, h.x + d.x * l1, h.y + d.y * l1, w * 0.3f, C_FILL, al);
+        }
+    } else {
+        spr(s, GR_SHAPE, 1, fp.x, fp.y, (rf + o) / 16.0f, (rf + o) / 16.0f, 0, C_LINE, al);
+    }
+    spr(s, GR_SHAPE, 1, h.x, h.y, (r + o) / 16.0f, (r + o) / 16.0f, 0, C_LINE, al);
+    spr(s, GR_SHAPE, 1, h.x, h.y, r / 16.0f, r / 16.0f, 0, C_FILL, al);
+    if (open <= 0.02f) spr(s, GR_SHAPE, 1, fp.x, fp.y, rf / 16.0f, rf / 16.0f, 0, C_FILL, al);
+}
+/* the arrow on the string: shaft, glowing fletching at the nock (normal pass; the head's fire is drawn by the caller) */
+static void ia_arrow(CInstance *s, const IARig *r, float w) {
+    V2 pp = { -r->fw.y, r->fw.x };
+    seg(s, r->nk.x, r->nk.y, r->head.x, r->head.y, w, C_LINE, 1);
+    float L = r->len;
+    for (int i = -1; i <= 1; i += 2)                                    /* two vanes of fire */
+        seg(s, r->nk.x + r->fw.x * L * 0.03f, r->nk.y + r->fw.y * L * 0.03f,
+            r->nk.x + r->fw.x * L * 0.2f + pp.x * i * L * 0.045f, r->nk.y + r->fw.y * L * 0.2f + pp.y * i * L * 0.045f,
+            w * 0.9f, RGB(255, 150, 50), 1);
+}
+
 static void ia_step(CInstance *s, Grey *j, GPose *pose) {
     int t = ++j->sp_t;
     bset(s, &g_VAR_hspeed, 0); bset(s, &g_VAR_vspeed, 0);
     if (!j->hit_done) target_frozen(s, j, true);
     float x = sx_(s), y = sy_(s), f = j->dir;
-    ia_pose(t, pose);
+    { IARig r; if (t < IA_LAND && !j->cust) ia_rig(t, f, 1, 0, pose, &r); else ia_pose(t, pose); }   /* his hand on the string */
     if (t < IA_CUT) {                                         /* fire spiralling into his bow hand */
         V2 J[12]; fk(pose, x, y, f, J);
         if (j->cust) { J[7].x = x + f * 8; J[7].y = y - 26; }
@@ -2126,14 +2270,11 @@ static void ia_step(CInstance *s, Grey *j, GPose *pose) {
 static void ia_draw_world(CInstance *s, Grey *j) {
     int t = j->sp_t;
     float x = sx_(s), y = sy_(s), f = j->dir;
-    if (t < IA_CUT) {
-        GPose p; V2 J[12];
-        ia_pose(t, &p); fk(&p, x, y, f, J);
-        if (j->cust) { J[7].x = x + f * 8; J[7].y = y - 26; }
-        float c = lin01(t, 0, IA_CUT);
-        spr(s, GR_FIRE, (float)((t / 2) % 8), J[7].x + f * 4, J[7].y, f * (0.3f + 0.5f * c), 0.3f + 0.5f * c, 0, C_WHITE, 0.4f + 0.6f * c);
+    if (t < IA_CUT && j->cust) {                              /* (a custom character: fire gathering at its hand) */
+        float c = lin01(t, 0, IA_CUT), hx = x + f * 8, hy = y - 26;
+        spr(s, GR_FIRE, (float)((t / 2) % 8), hx + f * 4, hy, f * (0.3f + 0.5f * c), 0.3f + 0.5f * c, 0, C_WHITE, 0.4f + 0.6f * c);
         blend(s, 1);
-        spr(s, GR_GLOW, 0, J[7].x, J[7].y, (10 + 34 * c) / 32.0f, (10 + 34 * c) / 32.0f, 0, RGB(255, 140, 50), 0.7f * c);
+        spr(s, GR_GLOW, 0, hx, hy, (10 + 34 * c) / 32.0f, (10 + 34 * c) / 32.0f, 0, RGB(255, 140, 50), 0.7f * c);
         blend(s, 0);
     }
     if (t >= IA_LAND) {                                       /* far behind him: the cloud still standing */
@@ -2176,11 +2317,33 @@ static void cust_layer(CInstance *s, int spr_id, YYVAR *img_v, YYVAR *col_v, flo
     double img = img_v ? sget(s, img_v) : 0, col = sget(s, col_v);
     if (!(img >= 0) || img > 400) return;
     int cc = (col >= 0 && col <= 0xFFFFFF) ? (int)col : C_WHITE;
-    YYGML_draw_sprite_ext(s, spr_id, (float)img, ox, oy, dir * k, k, 0, cc, 1);
+    creator_draw_layer(s, spr_id, (float)img, ox, oy, dir * k, k, 0, cc, 1);
+}
+/* in the world, in front of him: his stance bow's string pulled back to his hand, the arrow nocked, its head
+   catching fire (the hand and the string from the pose actually drawn, so they never come apart) */
+static void ia_draw_world_front(CInstance *s, Grey *j, float x, float y, float f, float al) {
+    int t = j->sp_t;
+    if (j->cust || t >= IA_CUT) return;
+    V2 J[12]; fk(&j->drawn, x, y, f, J);
+    IARig r;
+    V2 A = { J[3].x + f * 1.5f, J[3].y + 4.5f };
+    ia_rig_pts(t, f, J[7], A, 1, 0, &r);
+    r.nk = J[5];                                             /* the string runs to his hand */
+    float ax = J[7].x - r.nk.x, ay = J[7].y - r.nk.y, an = sqrtf_(ax * ax + ay * ay);
+    if (an > 0.01f) { r.fw.x = ax / an; r.fw.y = ay / an; }
+    r.head.x = r.nk.x + r.fw.x * r.len; r.head.y = r.nk.y + r.fw.y * r.len;
+    float c = lin01(t, 0, IA_CUT);
+    seg(s, r.tA.x, r.tA.y, r.nk.x, r.nk.y, 0.8f, RGB(215, 225, 240), al);
+    seg(s, r.nk.x, r.nk.y, r.tB.x, r.tB.y, 0.8f, RGB(215, 225, 240), al);
+    seg(s, r.nk.x, r.nk.y, r.head.x, r.head.y, 1.2f, C_LINE, al);
+    spr(s, GR_FIRE, (float)((t / 2) % 8), r.head.x, r.head.y, f * (0.25f + 0.45f * c), 0.25f + 0.45f * c, 0, C_WHITE, (0.4f + 0.6f * c) * al);
+    blend(s, 1);
+    spr(s, GR_GLOW, 0, r.head.x, r.head.y, (8 + 30 * c) / 32.0f, (8 + 30 * c) / 32.0f, 0, RGB(255, 140, 50), 0.7f * c * al);
+    blend(s, 0);
 }
 static void cust_draw_big(CInstance *s, float ox, float oy, float k, float dir, float fire) {
     if (!finite_(ox) || !finite_(oy) || !finite_(k)) return;
-    /* (calls, not a table of pointers: the blob has no absolute relocations) */
+    creator_appearance_begin(s, false, -1);
     cust_layer(s, 1327, &g_VAR_img_back, &g_VAR_col_back, ox, oy, k, dir);
     cust_layer(s, CUST_SPR_BODY, 0, &g_VAR_col_body, ox, oy, k, dir);
     cust_layer(s, 1336, &g_VAR_img_head, &g_VAR_col_head, ox, oy, k, dir);
@@ -2198,6 +2361,7 @@ static void cust_draw_big(CInstance *s, float ox, float oy, float k, float dir, 
     cust_layer(s, 1337, &g_VAR_img_mask, &g_VAR_col_mask, ox, oy, k, dir);
     cust_layer(s, 1334, &g_VAR_img_hair, &g_VAR_col_hair, ox, oy, k, dir);
     cust_layer(s, 1335, &g_VAR_img_hat, &g_VAR_col_hat, ox, oy, k, dir);
+    creator_appearance_end();
     blend(s, 1);                                               /* the firelight on the bow side */
     spr(s, GR_GLOW, 0, ox + dir * 10 * k, oy - 28 * k, 26 * k / 32.0f, 34 * k / 32.0f, 0, RGB(255, 110, 30), 0.35f * fire);
     blend(s, 0);
@@ -2214,32 +2378,38 @@ static void ia_draw_closeup(CInstance *s, Grey *j, float gw, float gh) {
     stretched(s, GR_IA_SKY, 0, -gw * 0.1f - dir * gw * 0.06f * u + camx * 0.35f, -gh * 0.04f + shy, gw * 1.3f, gh * 1.1f, C_WHITE, 1);
     float k = gh / 56.0f * push;                               /* knees down out of frame, his head clear of the bars */
     float ox = gw * 0.5f - dir * gh * 0.26f + camx, oy = gh * 1.08f + shy;
-    GPose p; V2 J[12];
-    ia_pose(t, &p); fk(&p, 0, 0, dir, J);
-    for (int i = 0; i < 12; i++) { J[i].x = ox + J[i].x * k; J[i].y = oy + J[i].y * k; if (!finite_(J[i].x) || !finite_(J[i].y)) return; }
+    float fb = gh * 0.52f / 210.0f;                            /* screen px per fire-bow px */
+    float grow = ease_io(lin01(t, IA_CUT, IA_CUT + 22));       /* the bow of fire grows out from the grip */
     float kc = gh / 62.0f * push;                              /* a custom character: 64 px sprite, head clear of the bars */
-    if (j->cust) {                                             /* the grip in front of the chest, the draw hand behind */
-        J[7].x = ox + dir * 9 * kc; J[7].y = oy - 27 * kc;
-        J[5].x = ox - dir * 5 * kc; J[5].y = oy - 27 * kc;
+    GPose p; V2 J[12]; IARig r, r0;                            /* r0: the rig at full draw (where the arrow left from) */
+    if (!j->cust) {
+        ia_rig(t, dir, fb / k, 1, &p, &r);
+        ia_rig(IA_LOOSE - 1, dir, fb / k, 1, &p, &r0);
+        ia_rig(t, dir, fb / k, 1, &p, &r);
+        fk(&p, 0, 0, dir, J);
+        for (int i = 0; i < 12; i++) { J[i].x = ox + J[i].x * k; J[i].y = oy + J[i].y * k; if (!finite_(J[i].x) || !finite_(J[i].y)) return; }
+        IARig *rr[2] = { &r, &r0 };
+        for (int q = 0; q < 2; q++) {                            /* pose space -> the screen */
+            V2 *pt[5] = { &rr[q]->G, &rr[q]->tA, &rr[q]->tB, &rr[q]->nk, &rr[q]->head };
+            for (int i = 0; i < 5; i++) { pt[i]->x = ox + pt[i]->x * k; pt[i]->y = oy + pt[i]->y * k; }
+            rr[q]->len *= k;
+        }
+    } else {                                                   /* the grip in front of the chest, the anchor at the jaw */
+        V2 G = { ox + dir * 9 * kc, oy - 27 * kc }, A = { ox - dir * 3 * kc, oy - 29 * kc };
+        ia_rig_pts(t, dir, G, A, fb, 1, &r);
+        ia_rig_pts(IA_LOOSE - 1, dir, G, A, fb, 1, &r0);
     }
-    /* the bow of fire: grows out from the grip */
-    float grow = ease_io(lin01(t, IA_CUT, IA_CUT + 22)), fb = gh * 0.58f / 210.0f;
-    float bx = J[7].x, by = J[7].y;
-    V2 tA = { bx - dir * 80 * fb, by - 210 * fb * grow }, tB = { bx - dir * 80 * fb, by + 210 * fb * grow };
-    V2 nk;                                                     /* where the string is pulled to */
-    if (t < IA_LOOSE) nk = J[5];
-    else {
-        float a = (float)(t - IA_LOOSE);
-        nk.x = tA.x + dir * gh * 0.05f * sinf_(a * 1.7f) * expf_(-a / 5.0f); nk.y = by;
-    }
+    if (!finite_(r.nk.x) || !finite_(r.head.x) || !finite_(r.tA.y)) return;
+    float bx = r.G.x, by = r.G.y;
+    float th = IA_FLEX_DEG * r.flex;
     float charge = ease_io(lin01(t, IA_CUT + 8, IA_LOOSE));
-    V2 hd = { bx + dir * gh * 0.16f, by };                     /* the arrowhead, resting past the grip */
     float gone = t >= IA_LOOSE ? (float)(t - IA_LOOSE) : -1;   /* after the release: the arrow is away */
+    float lw = G_W_LIMB * (j->cust ? kc : k), lo = G_W_OUT * (j->cust ? kc : k);
     /* additive: the bow's light on everything behind, and his neon glow */
     blend(s, 1);
     spr(s, GR_GLOW, 0, bx, by, gh * 0.75f / 32.0f, gh * 0.95f / 32.0f, 0, RGB(255, 120, 40), 0.45f * grow);
     if (!j->cust) ia_big(s, J, k, 0, C_CYAN, 0.16f, 5);
-    if (!j->cust && t % 23 < 2) {                                          /* now and then he glitches, even here: an RGB split */
+    if (!j->cust && t % 23 < 2) {                              /* now and then he glitches, even here: an RGB split */
         V2 Jc[12], Jm[12];                                     /* (behind him, so only the fringes show) */
         for (int i = 0; i < 12; i++) { Jc[i] = J[i]; Jc[i].x -= gh * 0.01f; Jm[i] = J[i]; Jm[i].x += gh * 0.01f; }
         ia_big(s, Jc, k, 0, C_CYAN, 0.8f, 2); ia_big(s, Jm, k, 0, C_MAG, 0.8f, 2);
@@ -2247,40 +2417,48 @@ static void ia_draw_closeup(CInstance *s, Grey *j, float gw, float gh) {
     blend(s, 0);
     if (j->cust) cust_draw_big(s, ox, oy, kc, dir, grow);
     else ia_big(s, J, k, 1, 0, 1, 0);
-    spr(s, GR_FIREBOW, (float)((t / 3) % 6), bx, by, dir * fb, fb * grow, 0, C_WHITE, clampf(grow * 1.6f, 0, 1));
-    float sw = gh * 0.0045f;                                   /* the string: white-hot */
-    seg(s, tA.x, tA.y, nk.x, nk.y, sw, RGB(255, 236, 200), grow);
-    seg(s, nk.x, nk.y, tB.x, tB.y, sw, RGB(255, 236, 200), grow);
-    if (gone < 0) {                                           /* the arrow on the string: a dark shaft, its head on fire */
-        seg(s, nk.x, nk.y, hd.x, hd.y, gh * 0.011f, C_LINE, 1);
+    /* the bow of fire, each limb bent about the grip by the draw */
+    float fr = (float)((t / 3) % 6), bal = clampf(grow * 1.6f, 0, 1);
+    spr(s, GR_FIREBOW, fr, bx, by, dir * fb, fb * grow, th * dir, C_WHITE, bal);
+    spr(s, GR_FIREBOW_LO, fr, bx, by, dir * fb, fb * grow, -th * dir, C_WHITE, bal);
+    float sw = gh * 0.0045f * (1 - 0.3f * r.draw);              /* the string: white-hot, thinning as it stretches */
+    seg(s, r.tA.x, r.tA.y, r.nk.x, r.nk.y, sw, RGB(255, 236, 200), grow);
+    seg(s, r.nk.x, r.nk.y, r.tB.x, r.tB.y, sw, RGB(255, 236, 200), grow);
+    if (r.on) {                                                /* the arrow on the string, its head on fire */
+        ia_arrow(s, &r, gh * 0.011f);
         float fs = (0.6f + 2.2f * charge) * gh / 600.0f;
-        spr(s, GR_FIRE, (float)((t / 2) % 8), hd.x, hd.y, dir * fs, fs, 0, C_WHITE, 1);
+        spr(s, GR_FIRE, (float)((t / 2) % 8), r.head.x, r.head.y, dir * fs, fs, -atan2f_(r.fw.y, r.fw.x * dir) * 57.29578f, C_WHITE, 1);
     }
+    if (!j->cust) ia_hand(s, J[5], r.fw, lw, lo, r.open, 1);   /* his hand: on the string, then flung open */
+    else if (r.on) ia_hand(s, r.nk, r.fw, lw, lo, 0, 1);
     /* additive: the burning string and shaft, the knot of fire, embers peeling off the bow, the release */
     blend(s, 1);
-    seg(s, tA.x, tA.y, nk.x, nk.y, sw * 4, RGB(255, 120, 40), 0.35f * grow);
-    seg(s, nk.x, nk.y, tB.x, tB.y, sw * 4, RGB(255, 120, 40), 0.35f * grow);
-    if (gone < 0) {
-        seg(s, nk.x, nk.y, hd.x, hd.y, gh * 0.006f, RGB(255, 170, 60), 0.5f * charge);
-        float r = gh * (0.04f + 0.16f * charge) * (1 + 0.08f * sinf_(t * 0.9f));
-        spr(s, GR_GLOW, 0, hd.x, hd.y, r / 32.0f, r / 32.0f, 0, RGB(255, 200, 90), 0.5f + 0.4f * charge);
-        spr(s, GR_GLOW, 0, hd.x, hd.y, r * 0.4f / 32.0f, r * 0.4f / 32.0f, 0, C_WHITE, 0.6f * charge);
+    seg(s, r.tA.x, r.tA.y, r.nk.x, r.nk.y, sw * 4, RGB(255, 120, 40), (0.3f + 0.25f * r.draw) * grow);
+    seg(s, r.nk.x, r.nk.y, r.tB.x, r.tB.y, sw * 4, RGB(255, 120, 40), (0.3f + 0.25f * r.draw) * grow);
+    if (r.on) {
+        seg(s, r.nk.x, r.nk.y, r.head.x, r.head.y, gh * 0.006f, RGB(255, 170, 60), 0.5f * charge);
+        float rad = gh * (0.04f + 0.16f * charge) * (1 + 0.08f * sinf_(t * 0.9f));
+        spr(s, GR_GLOW, 0, r.head.x, r.head.y, rad / 32.0f, rad / 32.0f, 0, RGB(255, 200, 90), 0.5f + 0.4f * charge);
+        spr(s, GR_GLOW, 0, r.head.x, r.head.y, rad * 0.4f / 32.0f, rad * 0.4f / 32.0f, 0, C_WHITE, 0.6f * charge);
+        spr(s, GR_GLOW, 0, r.nk.x, r.nk.y, gh * 0.03f / 32.0f, gh * 0.03f / 32.0f, 0, RGB(255, 150, 60), 0.5f * r.draw);   /* the fletching's glow */
     }
-    for (int i = 0; i < 44; i++) {                            /* embers: born on the limbs, drifting back and up */
+    for (int i = 0; i < 44; i++) {                            /* embers: born on the (bent) limbs, drifting back and up */
         float ph = (float)((t * 3 + (int)(h01(i * 7 + 1) * 150)) % 150) / 150.0f;
         float v = h01(i * 7 + 2) * 2 - 1, av = fabsf_(v);
-        float ex = bx - dir * 80 * fb * av * sqrtf_(av) - dir * ph * gh * (0.25f + 0.2f * h01(i * 7 + 3));
-        float ey = by + v * 210 * fb * grow - ph * gh * (0.10f + 0.14f * h01(i * 7 + 4)) + sinf_(ph * 9 + i) * gh * 0.01f;
+        V2 lp = ia_rot(-dir * IA_BOW_TX * av * sqrtf_(av) * fb, v * IA_BOW_TY * fb * grow, (v < 0 ? th : -th) * dir);
+        float ex = bx + lp.x - dir * ph * gh * (0.25f + 0.2f * h01(i * 7 + 3));
+        float ey = by + lp.y - ph * gh * (0.10f + 0.14f * h01(i * 7 + 4)) + sinf_(ph * 9 + i) * gh * 0.01f;
         float sz = gh * (0.004f + 0.007f * h01(i * 7 + 5)) * (1 - ph);
         if (grow > 0.3f) spr(s, GR_GLOW, 0, ex, ey, sz / 32.0f * 3, sz / 32.0f * 3, 0, bb_col(1.9f - 1.5f * ph), 0.9f * (1 - ph));
     }
-    if (gone >= 0 && gone < 12) {                             /* the release: a burst of flame at the nock */
+    if (gone >= 0 && gone < 12) {                             /* the release: a burst of flame where the head was */
         float g = 1 - gone / 12.0f;
+        V2 hd = r0.head;
         spr(s, GR_GLOW, 0, hd.x, hd.y, gh * 0.55f * (1 + gone * 0.08f) / 32.0f, gh * 0.4f / 32.0f, 0, RGB(255, 220, 120), g);
         spr(s, GR_GLOW, 0, hd.x, hd.y, gh * 0.2f / 32.0f, gh * 0.2f / 32.0f, 0, C_WHITE, g);
         for (int i = 0; i < 14; i++) {
-            float a = h01(i + 900) * 6.2832f, r0 = gh * 0.08f, r1 = gh * (0.25f + 0.35f * h01(i + 950)) * (0.5f + gone / 8.0f);
-            glow_streak(s, hd.x + cosf_(a) * r0, hd.y + sinf_(a) * r0, hd.x + cosf_(a) * r1, hd.y + sinf_(a) * r1, gh * 0.012f, RGB(255, 190, 90), g * 0.8f);
+            float a = h01(i + 900) * 6.2832f, r0_ = gh * 0.08f, r1 = gh * (0.25f + 0.35f * h01(i + 950)) * (0.5f + gone / 8.0f);
+            glow_streak(s, hd.x + cosf_(a) * r0_, hd.y + sinf_(a) * r0_, hd.x + cosf_(a) * r1, hd.y + sinf_(a) * r1, gh * 0.012f, RGB(255, 190, 90), g * 0.8f);
         }
         float ax = hd.x + dir * gone * gone * gw * 0.02f;     /* the arrow leaving, a streak of fire */
         spr(s, GR_FIRETRAIL, (float)(t % 6), ax, hd.y, gh * 1.1f / 256.0f, gh * 0.09f / 48.0f, dir > 0 ? 0 : 180, C_WHITE, g);
@@ -2895,6 +3073,7 @@ void gml_Object_o_grey_Draw_0(CInstance *s, CInstance *o) {
     if (j->entry_t > 0) vis = (1 - (float)j->entry_t / ENTRY_T) * ((g_grey_tick & 2) ? 1.0f : 0.6f);
     if (j->dead_t > 0) { float d = 1 - (float)j->dead_t / DEAD_FADE; vis *= d < 0.35f ? 0.35f : d; }
     if (j->lava_on && j->lava_drawn != j->aura_t) draw_lava(s, j);   /* Draw Begin didn't run: draw it here */
+    g_bow_bare = j->sp_on && j->sp_kind == SPK_ARROW;
     if (j->sp_on) { if (j->sp_kind == SPK_ARROW) ia_draw_world(s, j); else mf_draw_sky(s, j); }   /* the rift and Moon / the arrow's fire */
     marks_draw(s, j);                                        /* scorch and frost on the floor */
     if (!on_air(s) && !j->sp_on)                            /* a soft shadow */
@@ -2966,6 +3145,8 @@ void gml_Object_o_grey_Draw_0(CInstance *s, CInstance *o) {
     if (j->src == 7 && g_grey_tick % 3 == 0)                /* charging: bits of glitch fly off */
         fx_at(j, GR_GLITCH, x + frand(-14, 14), y - frand(10, 60), 0.35f, 0.35f, 0, 2, 0, C_WHITE);
     draw_glitched(s, &j->drawn, x + jit, y, f, C_FILL, C_BACK, C_LINE, al, split);
+    if (j->sp_on && j->sp_kind == SPK_ARROW) ia_draw_world_front(s, j, x + jit, y, f, al);   /* the string to his hand */
+    g_bow_bare = 0;
     if (j->glitch_t > 0) {                                  /* tear bars and glitch blocks across him */
         blend(s, 1);
         for (int k = 0; k < 3; k++)
@@ -3075,6 +3256,7 @@ void gml_Object_o_grey_Draw_64(CInstance *s, CInstance *o) {
 /*   the fighter, and gives it a Draw GUI event (Grey's, which draws the cinematic).            */
 /* ------------------------------------------------------------------------------------------ */
 #define CUST_BOW 62
+#include "weapon_cinematics.inc"
 void gml_Object_o_plr_custom_Step_0(CInstance *, CInstance *);
 void gml_Object_o_plr_custom_Draw_0(CInstance *, CInstance *);
 
@@ -3098,7 +3280,7 @@ static bool cust_online(void) {
     return gm && (int)rv_num(gm) == 2;
 }
 static bool cust_try_arrow(CInstance *s) {
-    if (cust_online()) return false;
+    if (cust_online() || weapon_cut.user) return false;
     if (!parent_ok(s) || !cust_has_bow(s)) return false;
     bool human = pget(s, &g_VAR_keyp_special) > 0.5 && pget(s, &g_VAR_key_defend) > 0.5;
     bool cpu = is_cpu(s) && pget(s, &g_VAR_keyp_special) > 0.5;
@@ -3130,7 +3312,24 @@ static bool cust_try_arrow(CInstance *s) {
 }
 static void cust_fx_step(Grey *j) { fx_step(j); parts_step(j); bolts_step(j); marks_step(j); }
 
+void cust_destroy(CInstance *s, CInstance *o) {
+    Grey *j = cust_find(s);
+    if (j) {
+        if (j->sp_on) {
+            target_frozen(s, j, false);
+            if (parent_ok(s)) {
+                pset_b(s, &g_VAR_can_gethurt, true);
+                pset_b(s, &g_VAR_is_attacking, false);
+            }
+        }
+        j->inst = 0;
+    }
+    if (weapon_cut.user == s) weapon_cut_release(s);
+    creator_destroy(s, o);
+}
+
 void cust_step(CInstance *s, CInstance *o) {
+    if (weapon_cut.user == s && weapon_cut_step(s)) return;
     Grey *j = cust_find(s);
     if (j && j->sp_on) {
         g_grey_tick++; j->aura_t++;
@@ -3141,10 +3340,15 @@ void cust_step(CInstance *s, CInstance *o) {
         if (j->sp_on) return;                                 /* the cinematic holds the fighter */
     } else if (j) cust_fx_step(j);                           /* (its embers and smoke settle) */
     if (cust_try_arrow(s)) return;
+    bool arrow_busy = (g_cust[0].inst && g_cust[0].sp_on) || (g_cust[1].inst && g_cust[1].sp_on);
+    if (weapon_cut_start(s, arrow_busy)) return;
+    creator_step_before(s);
     gml_Object_o_plr_custom_Step_0(s, o);
+    creator_step_after(s);
 }
 void cust_draw(CInstance *s, CInstance *o) {
-    gml_Object_o_plr_custom_Draw_0(s, o);
+    creator_draw_fighter(s, o);
+    if (weapon_cut.user == s) weapon_cut_world(s);
     Grey *j = cust_find(s);
     if (!j) return;
     g_blend_cur = -1;
@@ -3165,6 +3369,7 @@ void cust_draw(CInstance *s, CInstance *o) {
     blend(s, 0);
 }
 void cust_draw_gui(CInstance *s, CInstance *o) {
+    if (weapon_cut.user == s) weapon_cut_gui(s);
     Grey *j = cust_find(s);
     if (j && (j->sp_on || j->scr_t > 0)) gml_Object_o_grey_Draw_64(s, o);
 }
