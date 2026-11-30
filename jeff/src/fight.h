@@ -28,6 +28,7 @@ double fight_get(CInstance *instance, const YYVAR *var);
 double fight_builtin(CInstance *instance, const YYVAR *var);
 void fight_set_builtin(CInstance *instance, const YYVAR *var, double number);
 int fight_local_feedback(CInstance *controller);
+void blood_hit(const RValue *victim_ref, double damage);      /* blood.c: a hit landed (local fights) */
 
 void creator_step_before(CInstance *s);
 void creator_step_after(CInstance *s);

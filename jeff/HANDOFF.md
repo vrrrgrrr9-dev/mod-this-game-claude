@@ -15,6 +15,30 @@ Scratch root: `S=/tmp/claude-0/-home-user-mod-this-game-claude/51a3ce15-244d-502
 - Run python art/move scripts WITHOUT `-I` (they import sibling modules): `$S/venv/bin/python art/grey/moves.py <out.h>`.
 - Deliverables go in `$S/deliver`. Last shipped: `WOTU_COCO69_Jeff_Scyther_Grey_v10.apk`.
 
+## v20 (blood, enemy-zombie attacks, online guard) — BUILT
+Request: "add blood effects per hit and fix bug where chickens don't appear sometimes nor the other stuff
+appear online in local fights also fix the zombies since they don't have the original attacks that the
+normal zombies have". Clarified: chickens = character select; other stuff = added fighters; when = online.
+- Blood: `src/blood.c`. `combat_subtract` (accepted-hit HP subtraction) calls `blood_hit`; Draw End
+  (code 0xe8e) on `o_control_game` and on `o_player_control` (droidpatch PATCH) runs `blood_draw`. The match
+  controller draws when it exists, otherwise the first `o_player_control`; one step per frame. Online: none.
+  Rooms come back from `GV_Room` as typed refs (VALUE_REF): read `.v32`, never `rv_num` (REAL_RValue_Ex).
+- Zombies: `src/zombie.c` ports `o_mob_zombie` / `o_mob_ztoxic` Step_0 (decompiled at 0x186e4ac / 0x187eb48):
+  strike sprite 2292/2302 (5 frames, 10 fps, image_speed 1 => 24 steps), bite at image_index 2 =
+  o_mask_hit(224) sprite 656 at x+21*face, y-21, can_follow, xx/yy, duration 5, can_knock, vforce -4,
+  hforce 8*face, hit_snd 1, hspeed 2*face. Toxic: o_ef_particle(163) spr 483 col 65280 alpha .1 appear .2
+  dissapear .05 one step in 3; every 15 steps o_mask_hit spr 659 xscale 3, dmg/6, stuntime 3, duration 2,
+  can_follow 0. Groans sn_zomb_1..6 (474-479), snarls sn_zomb_atk1..3 (480-482). Emerald Bot unchanged.
+  The zombie sprites are fps-timed: image_speed must be 1 for them (0.23 = quarter speed). New engine vars
+  in gen_engine.py: atk atk_hit cd_toxic_dmg audio_voice_cd blend appear dissapear.
+- Online: chickens / added fighters stay OUT of online select (cheat switch + opponents without the mod
+  crash/desync). Declined again; explained. Added safety net: `online_mode()` is also true while an
+  `o_control_online` (36, not persistent) exists.
+- Tests: emu_test 475/475; `tests/fuzz_zombie.py` (zombies + blood + online flips) seeds 1-6 clean;
+  `$S/tools2/fuzz.py ... jeff grey` clean. Build used:
+  `$S/venv/bin/python -I jeff/build/rebuild_from_apk.py $S/v195/v195.apk $S/rb20 jeff/rebuild_metadata $S/key classes5.dex=$S/v195/classes5.dex`
+- Still open (user said they'd ask next): Grey / Scyther crashes (friend: Scyther crashes when a BOT uses it).
+
 ## v18.1 teleport collision check
 
 The v17 Training footage freezes as Scyther reaches Phase Step in combo B

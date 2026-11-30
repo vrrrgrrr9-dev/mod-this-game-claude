@@ -1,5 +1,32 @@
 # Jeff, Black Holing Scyther and Grey — new fighters for the WOTU Coco mod
 
+## v20 Blood and the enemy zombies' attacks
+
+- Every hit that lands in a local fight now bleeds. Droplets spray away
+  from the attacker, more and faster on heavier hits. They fall, splat into
+  stains on the floor, then darken and fade. A fine mist hangs at the wound
+  for a moment, and heavy blows add a few gobs. Pausing freezes the blood,
+  and a new fight starts clean. Online matches draw none. The blood is
+  purely visual: damage and the match are unchanged.
+- The roster Zombie and Toxic Zombie now attack like the enemy zombies.
+  - The strike plays at the enemy zombies' speed. Before, it played at a
+    quarter speed and ended before the bite frame ever showed.
+  - The bite lands on frame 2 with the enemy's hitbox: 21 px ahead,
+    knockdown, launch and push, plus a small lunge.
+  - Skill 1 is a lunging bite. Skill 2 is a savage bite.
+- The Toxic Zombie trails the enemy's green dust. Every 15 steps it lets
+  off the enemy's poison hit: a sixth of its damage with a short stun.
+  The poison goes through the game's normal hit, so blocking and immunity
+  work against it. Its savage bite releases the whole cloud at once.
+- Both zombies groan now and then, and snarl as they strike, using the
+  enemy zombies' sounds.
+- Online guard: a running online match controller now counts as online,
+  as well as the Online menu flag. Cheats, blood and the added fighters
+  can never be active in an online match.
+
+Rebuild over the shipped v19.5 APK:
+`python jeff/build/rebuild_from_apk.py <v19.5.apk> <out> jeff/rebuild_metadata <keydir> classes5.dex=<classes5.dex from that APK>`.
+
 ## v19.5 Creator colors
 
 - Imported combos, sub-combos, and skills use their selected slot colors

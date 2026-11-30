@@ -174,6 +174,7 @@ RValue *combat_collision(CInstance *s, CInstance *o, RValue *ret, int count, RVa
 
 /* These subtraction sites run after the stock collision checks accept the hit. */
 RValue *combat_subtract(RValue *hp, const RValue *damage, const RValue *victim_ref) {
+    if (numeric(damage) && rv_num(damage) > 0) blood_hit(victim_ref, rv_num(damage));
     if (numeric(damage) && rv_num(damage) > 0 && local_cheat_enabled(CHEAT_INFINITE_HP)) {
         CInstance *victim = fight_instance(victim_ref);
         if (fight_local_human(victim)) return hp;

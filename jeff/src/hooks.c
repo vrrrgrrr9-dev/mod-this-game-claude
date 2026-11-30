@@ -91,7 +91,9 @@ void creator_appearance_item_equip(CInstance *, CInstance *);
 void creator_appearance_item_buy(CInstance *, CInstance *);
 void creator_appearance_item_draw(CInstance *, CInstance *);
 
-static YYCodeFunc g_funcs[MOD_FUNC_COUNT + 41];
+void blood_draw(CInstance *, CInstance *);
+
+static YYCodeFunc g_funcs[MOD_FUNC_COUNT + 42];
 
 void creator_stock_event(int code, CInstance *s, CInstance *o) {
     if (code >= 0 && code < MOD_FUNC_COUNT && g_funcs[code].func)
@@ -155,6 +157,7 @@ void jeff_initllvm(char *vars) {
     add(&n, "gml_Object_o_creator_item_Mouse_7", (void *)creator_appearance_item_equip);     /* 0xe8b */
     add(&n, "gml_Object_o_creator_item_Mouse_4", (void *)creator_appearance_item_buy);       /* 0xe8c */
     add(&n, "gml_Object_o_creator_item_Draw_0", (void *)creator_appearance_item_draw);       /* 0xe8d */
+    add(&n, "gml_Object_o_control_game_Draw_73", (void *)blood_draw);                       /* 0xe8e */
     *(YYCodeFunc **)(vars + 0x28) = g_funcs;
     *(int *)(vars + 0x14) = n;
 }
@@ -260,9 +263,21 @@ static void charsel_add(int char_id) {
 #define GM_ONLINE 2              /* global.game_gm set by the main menu's Online button (LAN is under it) */
 #define ONLINE_SLOTS 2           /* online is 1v1: game_plrchar[1] = this player, [2] = the opponent */
 
+#define OBJ_CONTROL_ONLINE 36      /* the online match's rollback controller: exists only in online matches */
+
+/* Online = the Online menu's mode (global.game_gm == 2), or an online match running whatever the mode
+   says: the rollback controller exists. The second check is a safety net, so the cheats, the added
+   fighters' extras and the weapon cinematics can never be active in an online match.
+   (instance_number(obj) only touches self/other for -1 / -2, so no instance is needed here.) */
 int online_mode(void) {
     RValue *gm = g_pGlobal ? var_slot_r(g_pGlobal, g_VAR_game_gm.id) : 0;
-    return gm && (int)rv_num(gm) == GM_ONLINE;
+    if (gm && (int)rv_num(gm) == GM_ONLINE) return 1;
+    if (!g_pGlobal) return 0;
+    RValue n = rv_undef(), a = rv_real(OBJ_CONTROL_ONLINE);
+    F_InstanceNumber(&n, 0, 0, 1, &a);
+    int c = (int)rv_num(&n);
+    rv_free(&n);
+    return c > 0;
 }
 
 /* A pick of one of our fighters left over from an offline match must not be carried into an online

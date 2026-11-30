@@ -58,7 +58,12 @@ START_SPRITE = {'o_player_zombie': 2296, 'o_player_toxic_zombie': 2306}
 # o_plr_custom = the game's custom characters (Character Creation): weapon cinematics
 PATCH = [('o_plr_custom', {(3, 0): (0xe7f, 'gml_Object_o_plr_custom_Step_0'),
                            (8, 0): (0xe80, 'gml_Object_o_plr_custom_Draw_0')},
-          {1: [(0, 0xe88)], 8: [(64, 0xe81)]})]
+          {1: [(0, 0xe88)], 8: [(64, 0xe81)]}),
+         # o_control_game = the match controller: Draw End draws the blood (blood.c); the fighters'
+         # controllers (o_player_control) carry the same Draw End for modes without a match
+         # controller (blood.c lets only one host draw)
+         ('o_control_game', {}, {8: [(73, 0xe8e)]}),
+         ('o_player_control', {}, {8: [(73, 0xe8e)]})]
 
 SHADER_FIX = (b'min( 0.25, dot( B,B ) ', b'clamp(dot(B,B),.01,.25')
 

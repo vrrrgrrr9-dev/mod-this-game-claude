@@ -478,7 +478,7 @@ print('[1] function table registration')
 vars_ = alloc(0x40); uc.mem_write(vars_ + 0x14, struct.pack('<i', 0xe41))
 call('jeff_initllvm', vars_)
 n, = struct.unpack('<i', rd(vars_ + 0x14, 4)); tbl = u64(vars_ + 0x28)
-check(n == 0xe8e, f'count 0xe65 -> {n:#x} (41 added callbacks)')
+check(n == 0xe8f, f'count 0xe65 -> {n:#x} (42 added callbacks)')
 check(tbl == BASE + J['g_funcs'] if 'g_funcs' in J else tbl != state['func_table'], 'table pointer moved to Jeff table')
 exp = ['Create_0', 'Step_0', 'Draw_0', 'Draw_64', 'Destroy_0', 'Alarm_0', 'Alarm_2', 'Alarm_3']
 for k, e in enumerate(exp):
@@ -1763,38 +1763,117 @@ for char_id, zombie_object, face, standing in [(1008, 688, 2294, 2296), (1009, 6
     write_ref(zombie.slot('parent'), INSTANCE_REF, human.id)
     call('zombie_face', zombie.ptr, zombie.ptr)
     check(human.get('spr_face') == face, 'controller HUD receives the zombie face')
+    attack_sprite = 2292 if zombie_object == 688 else 2302
+    check(zombie.get('image_speed') == 1, 'zombie sprites play at the enemy zombies\' own frame rate')
+    zombie.set('parent', human.id)
+    for var, value in dict(is_hurt=0, is_onair=0, is_dead=0, is_attacking=0).items():
+        human.set(var, value)
+    zombie.set('x', 100); zombie.set('y', 200); zombie.set('image_xscale', 1)
     zombie.set('combo_next', 1)
     calls.clear()
     call('zombie_attack', zombie.ptr, zombie.ptr)
-    hit = next((c for c in calls if c[0] == 'scr_combo_normal'), None)
-    check(hit and hit[2][7][1] == 40, 'zombie punches route through the stock melee hitbox')
+    check(not any(c[0] == 'scr_combo_normal' for c in calls) and zombie.get('sprite_index') == attack_sprite and
+          zombie.get('image_index') == 0 and zombie.get('alarm', 2) == 24 and human.get('is_attacking') == 1 and
+          zombie.get('atk_hit') == 1, 'a zombie attack starts the enemy zombie strike: 24 steps, bite pending')
+    zombie.set('image_index', 1.5)
+    first = next_id[0]
+    call('zombie_step', zombie.ptr, zombie.ptr)
+    check(not [i for k, i in insts.items() if k >= first and i.obj == 224 and i.get('sprite_index') == 656],
+          'no bite before the strike reaches frame 2')
+    zombie.set('image_index', 2)
+    first = next_id[0]
+    call('zombie_step', zombie.ptr, zombie.ptr)
+    bites = [i for k, i in insts.items() if k >= first and i.obj == 224 and i.get('sprite_index') == 656]
+    b = bites[0] if len(bites) == 1 else None
+    check(b is not None and (b.get('x'), b.get('y')) == (121, 179) and (b.get('xx'), b.get('yy')) == (21, -21) and
+          b.get('stats_dmg') == 40 and b.get('can_follow') == 1 and b.get('can_knock') == 1 and
+          b.get('vforce') == -4 and b.get('hforce') == 8 and b.get('stats_duration') == 5 and
+          b.get('obj_parent') == human.id and zombie.get('hspeed') == 2 and zombie.get('atk_hit') == 0,
+          'the bite lands on frame 2 like the enemy zombie\'s: s_mask_hit_16 21 px ahead, knockdown, lunge')
+    first = next_id[0]
+    zombie.set('image_index', 3)
+    call('zombie_step', zombie.ptr, zombie.ptr)
+    check(not [i for k, i in insts.items() if k >= first and i.obj == 224 and i.get('sprite_index') == 656],
+          'one bite per strike')
+    zombie.set('image_xscale', -1); zombie.set('combo_next', 100)
+    call('zombie_attack', zombie.ptr, zombie.ptr)
+    zombie.set('image_index', 2)
+    first = next_id[0]
+    call('zombie_step', zombie.ptr, zombie.ptr)
+    bites = [i for k, i in insts.items() if k >= first and i.obj == 224 and i.get('sprite_index') == 656]
+    check(len(bites) == 1 and bites[0].get('xx') == -25 and bites[0].get('hforce') == -10 and
+          bites[0].get('stats_dmg') == 72 and zombie.get('hspeed') == -6,
+          'skill 1 is the same bite as a lunge, facing left')
+    zombie.set('combo_next', 1)
+    call('zombie_attack', zombie.ptr, zombie.ptr)
+    human.set('is_hurt', 1)
+    zombie.set('image_index', 2)
+    first = next_id[0]
+    call('zombie_step', zombie.ptr, zombie.ptr)
+    check(not [i for k, i in insts.items() if k >= first and i.obj == 224 and i.get('sprite_index') == 656] and
+          zombie.get('atk_hit') == 0, 'a zombie hit before its bite frame does not bite')
+    human.set('is_hurt', 0)
     zombie.set('combo_next', -1)
     call('zombie_finish_attack', zombie.ptr, zombie.ptr)
     check(human.get('is_attacking') == 0, 'zombie attack recovery clears its attack state')
 
+def toxic_hits(since):
+    return [i for k, i in insts.items() if k >= since and i.obj == 224 and i.get('sprite_index') == 659]
 glob.set('game_freeze', 1)
-zombie.set('img_index_aura', 23)
+zombie.set('cd_toxic_dmg', 1)
 hp_before_freeze = cpu.get('plr_hp')
 calls.clear()
+first = next_id[0]
 call('zombie_step', zombie.ptr, zombie.ptr)
-check(('scr_plr_step', 0, []) in calls and cpu.get('plr_hp') == hp_before_freeze,
-      'stock fighter step still runs when the poison modifier is paused')
+check(('scr_plr_step', 0, []) in calls and not toxic_hits(first) and cpu.get('plr_hp') == hp_before_freeze,
+      'stock fighter step still runs when the poison cloud is paused')
 glob.set('game_freeze', 0)
 match.set('match_over', 1)
 calls.clear()
 call('zombie_step', zombie.ptr, zombie.ptr)
-check(('scr_plr_step', 0, []) in calls and cpu.get('plr_hp') == hp_before_freeze,
+check(('scr_plr_step', 0, []) in calls and not toxic_hits(first),
       'the live match controller stops poison after a match ends')
 match.set('match_over', 0)
 
 hp = cpu.get('plr_hp')
-zombie.set('img_index_aura', 23)
+first = next_id[0]
 call('zombie_step', zombie.ptr, zombie.ptr)
-check(cpu.get('plr_hp') == hp - 14 and human.get('plr_hp') == 826, 'toxic aura damages the nearby opponent only')
-bot.set('x', 170)
-zombie.set('img_index_aura', 23)
+t = toxic_hits(first)
+check(len(t) == 1 and (t[0].get('x'), t[0].get('y')) == (100, 179) and t[0].get('image_xscale') == 3 and
+      abs(t[0].get('stats_dmg') - 40 / 6) < 1e-9 and t[0].get('stuntime') == 3 and t[0].get('stats_duration') == 2 and
+      t[0].get('can_follow') == 0 and t[0].get('obj_parent') == human.id and zombie.get('cd_toxic_dmg') == 15,
+      'the toxic cloud lets off the enemy toxic zombie\'s poison hit (s_mask_hit_32 x3, a sixth, 3-step stun)')
+first = next_id[0]
+for _ in range(14):
+    call('zombie_step', zombie.ptr, zombie.ptr)
+dust = [i for k, i in insts.items() if k >= first and i.obj == 163]
+check(not toxic_hits(first) and dust and all(i.get('sprite_index') == 483 and i.get('col') == 65280 and
+      i.get('image_alpha') == 0.1 and abs(i.get('x') - 100) <= 36 and 170 <= i.get('y') <= 194 for i in dust),
+      'between poison hits the toxic zombie trails the enemy\'s green dust')
 call('zombie_step', zombie.ptr, zombie.ptr)
-check(cpu.get('plr_hp') == hp - 14, 'toxic aura leaves targets outside its radius alone')
+check(len(toxic_hits(first)) == 1 and cpu.get('plr_hp') == hp, 'the cloud bites every 15 steps through the stock hit')
+zombie.set('image_xscale', 1); zombie.set('combo_next', 110)
+call('zombie_attack', zombie.ptr, zombie.ptr)
+zombie.set('image_index', 2)
+first = next_id[0]
+call('zombie_step', zombie.ptr, zombie.ptr)
+burst = [i for i in toxic_hits(first) if i.get('image_xscale') == 4.5]
+check(len(burst) == 1 and burst[0].get('stuntime') == 24 and
+      len([i for k, i in insts.items() if k >= first and i.obj == 163]) >= 14,
+      'the toxic zombie\'s savage bite lets the whole cloud off at once')
+zombie.set('combo_next', -1)
+call('zombie_finish_attack', zombie.ptr, zombie.ptr)
+
+groaner = new_inst(688)
+call('zombie_create', groaner.ptr, groaner.ptr)
+groaner.set('parent', human.id)
+groaner.set('audio_voice_cd', 0)
+calls.clear()
+for _ in range(1500):
+    call('zombie_step', groaner.ptr, groaner.ptr)
+groans = [c[1] for c in calls if c[0] == 'play']
+check(groans and all(474 <= g <= 479 for g in groans) and len(groans) < 20,
+      'playable zombies groan now and then like the enemy zombies')
 bot.set('x', 55)
 human.set('breakcombo_charge', 10)
 human.set('key_defend', 1)
@@ -1803,7 +1882,92 @@ human.set('is_hurt', 1)
 call('creator_step_before', body.ptr)
 check(human.get('breakcombo_charge') == 0 and human.get('is_hurt') == 0, 'toxic break spends a full combo-break meter and escapes hitstun')
 call('creator_step_before', body.ptr)
-check(cpu.get('plr_hp') == hp - 28, 'the combo break emits a damage pulse')
+check(cpu.get('plr_hp') == hp - 14, 'the combo break emits a damage pulse')
+
+print('[34b] blood on landed hits (local fights only) and the online guard')
+for z in [i for i in insts.values() if i.obj in (688, 689)]:
+    z.set('x', 900)
+cpu.set('plr_child', bot.id); cpu.set('plr_maxhp', 900)
+human.set('plr_child', body.id)
+body.set('x', 40); body.set('y', 300); bot.set('x', 60); bot.set('y', 300)
+call('blood_draw', match.ptr, match.ptr)
+rv_write(hp_slot, 900); rv_write(damage_slot, 60); rv_write(victim_ref, cpu.id)
+call('combat_subtract', hp_slot, damage_slot, victim_ref, hit_args, 2)
+check(rv_read(hp_slot)[1] == 840, 'blood never changes the damage dealt')
+calls.clear()
+call('blood_draw', match.ptr, match.ptr)
+rects = [c for c in calls if c[0] == 'rect']
+reds = [c[1] for c in calls if c[0] == 'colour' and c[1] != 0xffffff]
+check(len(rects) >= 20 and reds and all((r & 0xff) >= 90 and ((r >> 8) & 0xff) <= 40 and (r >> 16) <= 40 for r in reds),
+      'a landed hit sprays red droplets')
+for _ in range(8):
+    call('blood_draw', match.ptr, match.ptr)
+calls.clear()
+call('blood_draw', match.ptr, match.ptr)
+xs = [c[1] for c in calls if c[0] == 'rect']
+check(xs and sum(xs) / len(xs) > 64, 'the spray flies away from the attacker')
+for _ in range(70):
+    call('blood_draw', match.ptr, match.ptr)
+calls.clear()
+call('blood_draw', match.ptr, match.ptr)
+stains = [c for c in calls if c[0] == 'rect' and c[2] == c[4] and 296 <= c[2] <= 303]
+check(stains, 'droplets splat into stains on the floor')
+glob.set('game_freeze', 1)
+calls.clear()
+call('blood_draw', match.ptr, match.ptr)
+frozen = sorted(c[1:] for c in calls if c[0] == 'rect')
+calls.clear()
+call('blood_draw', match.ptr, match.ptr)
+check(frozen and frozen == sorted(c[1:] for c in calls if c[0] == 'rect'), 'paused fights hold the blood still')
+glob.set('game_freeze', 0)
+state['test_room'] = 5
+calls.clear()
+call('blood_draw', match.ptr, match.ptr)
+check(not [c for c in calls if c[0] == 'rect'], 'a new room starts clean')
+state.pop('test_room')
+call('blood_draw', match.ptr, match.ptr)
+call('combat_subtract', hp_slot, damage_slot, victim_ref, hit_args, 2)
+glob.set('game_gm', 2)
+call('combat_subtract', hp_slot, damage_slot, victim_ref, hit_args, 2)
+calls.clear()
+call('blood_draw', match.ptr, match.ptr)
+check(not [c for c in calls if c[0] in ('rect', 'colour')], 'online: no blood is drawn and what was there is dropped')
+glob.set('game_gm', 1)
+calls.clear()
+call('blood_draw', match.ptr, match.ptr)
+check(not [c for c in calls if c[0] == 'rect'], 'online hits never queued blood for later')
+call('combat_subtract', hp_slot, damage_slot, victim_ref, hit_args, 2)
+calls.clear()
+call('blood_draw', human.ptr, human.ptr)
+check(not [c for c in calls if c[0] == 'rect'], 'with a match controller the fighters\' controllers leave the blood to it')
+del insts[match.id]; del by_ptr[match.ptr]
+first_controller = next(i for i in insts.values() if i.obj == 431)
+calls.clear()
+call('blood_draw', cpu.ptr, cpu.ptr)
+check(first_controller is not cpu and not [c for c in calls if c[0] == 'rect'], 'without one, only the first controller draws')
+calls.clear()
+call('blood_draw', first_controller.ptr, first_controller.ptr)
+check([c for c in calls if c[0] == 'rect'], 'modes without a match controller still bleed')
+insts[match.id] = match; by_ptr[match.ptr] = match
+
+check(call('online_mode') == 0, 'a local fight is not online')
+online_ctl = new_inst(36)
+check(call('online_mode') == 1, 'an online match controller marks the match online even if game_gm says otherwise')
+call_at(0x3055e50, 0, 0, 0x41)
+call('jeff_frame')
+rv_write(hp_slot, 900); rv_write(victim_ref, human.id)
+call('combat_subtract', hp_slot, damage_slot, victim_ref, hit_args, 2)
+check(rv_read(hp_slot)[1] == 840 and call('local_cheat_enabled', 1) == 0,
+      'with the online controller present the local cheats are off')
+calls.clear()
+call('blood_draw', match.ptr, match.ptr)
+check(not [c for c in calls if c[0] == 'rect'], 'and there is no blood')
+del insts[online_ctl.id]; del by_ptr[online_ctl.ptr]
+call('jeff_frame')
+check(call('online_mode') == 0 and call('local_cheat_enabled', 1) == 1, 'local again once it is gone')
+call_at(0x3055e50, 0, 0, 0)
+call('jeff_frame')
+rv_write(victim_ref, cpu.id)
 
 state['test_room'] = 92
 cpu.set('plr_hp', 1e30)

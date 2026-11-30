@@ -65,7 +65,7 @@ def build_native(work, libyoyo, assets, droid):
     build_header(droid, os.path.join(gen, "creator_appearance.h"), os.path.join(gen, "engine.ld"))
     objs = []
     for c in ('jeff.c', 'scyther.c', 'grey.c', 'hooks.c', 'combat.c', 'creator.c',
-              'creator_combos.c', 'creator_appearance.c', 'namecards.c', 'zombie.c', 'libc.c'):
+              'creator_combos.c', 'creator_appearance.c', 'namecards.c', 'zombie.c', 'blood.c', 'libc.c'):
         o = os.path.join(gen, c[:-2] + '.o')
         run(['clang'] + CFLAGS + ['-I', gen, '-I', SRC, '-c', os.path.join(SRC, c), '-o', o])
         objs.append(o)

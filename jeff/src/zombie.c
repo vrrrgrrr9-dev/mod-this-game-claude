@@ -69,6 +69,174 @@ static void set_alarm(CInstance *s, int alarm, double frame) {
     Variable_SetValue_Direct(s, g_VAR_alarm.id, alarm, &value);
 }
 
+/* ------------------------------------------------------------------------------------------
+ * The enemy zombies' own attack (o_mob_zombie / o_mob_ztoxic Step_0), for the playable ones.
+ *
+ * The enemies have one attack: the strike animation (s_zombie_atk / s_zombietoxic_atk, 5 frames
+ * at 10 fps played at image_speed 1, so 24 steps) with the bite on frame 2 (step 12): a small
+ * step forward (hspeed 2 x facing) and an o_mask_hit (s_mask_hit_16) 21 px ahead and 21 px up
+ * that follows the zombie for 5 steps, knocks down, launches (vforce -4) and pushes 8 px/step,
+ * for the zombie's damage. The toxic zombie keeps green dust around itself (an o_ef_particle
+ * one step in three) and every 15 steps lets off a wide poison hit (s_mask_hit_32 at x3) for a
+ * sixth of its damage with 3 steps of stun. Both groan now and then (sn_zomb_1..6) and snarl as
+ * they strike (sn_zomb_atk1..3). The skills are the same bite, harder: a lunging bite, and a
+ * savage bite (the toxic zombie's lets the whole cloud off at once).
+ * ------------------------------------------------------------------------------------------ */
+enum {
+    OBJ_MASK_HIT = 224, OBJ_EF_PARTICLE = 163,
+    SPR_MASK_HIT_16 = 656, SPR_MASK_HIT_32 = 659, SPR_EF_WHITE_DUST = 483,
+    SND_ZOMB_GROAN = 474, SND_ZOMB_ATK = 480,
+    BITE_STEPS = 24, TOXIC_EVERY = 15, TOXIC_GREEN = 65280,
+};
+#define BITE_FRAME 2.0
+
+static unsigned g_zrng = 0x2545f491u;
+static unsigned zrand(unsigned n) {
+    g_zrng ^= g_zrng << 13; g_zrng ^= g_zrng >> 17; g_zrng ^= g_zrng << 5;
+    return n ? g_zrng % n : 0;
+}
+static double zrange(double a, double b) { return a + (b - a) * (double)zrand(10001) / 10000.0; }
+
+static double zombie_damage(CInstance *s, CInstance *controller) {
+    double damage = fight_get(controller, &g_VAR_plr_dmg);
+    return damage > 0 && damage < 1e9 ? damage : fight_get(s, &g_VAR_stats_dmg);
+}
+
+/* an o_mask_hit owned by this fighter's controller, as the enemy zombies make them */
+static CInstance *zombie_mask_hit(CInstance *s, double x, double y, int mask) {
+    RValue id = rv_undef();
+    RValue a[4] = { rv_real(x), rv_real(y), rv_real(fight_builtin(s, &g_VAR_depth) - 1), rv_real(OBJ_MASK_HIT) };
+    F_InstanceCreateDepth(&id, s, s, 4, a);
+    CInstance *hit = fight_instance(&id);
+    if (hit) {
+        fight_set_builtin(hit, &g_VAR_sprite_index, mask);
+        const RValue *parent = var_slot_r(s, g_VAR_parent.id);
+        if (parent) {
+            RValue owner = *parent;                       /* an instance reference: no refcount */
+            YYGML_Variable_SetValue(&id, g_VAR_obj_parent.id, ARRAY_INDEX_NONE, &owner);
+        }
+    }
+    rv_free(&id);
+    return hit;
+}
+
+static void zombie_voice(CInstance *s, int first, int count) {
+    RValue r = rv_undef();
+    RValue a[3] = { rv_real(first + (int)zrand(count)), rv_real(10), rv_real(0) };
+    F_AudioPlaySound(&r, s, s, 3, a);
+    rv_free(&r);
+    fight_set(s, &g_VAR_audio_voice_cd, 150);
+}
+
+/* the toxic zombie's green dust (o_ef_particle, s_ef_white_dust tinted green) */
+static void toxic_dust(CInstance *s, double spread, int count) {
+    double x = fight_builtin(s, &g_VAR_x), y = fight_builtin(s, &g_VAR_y), depth = fight_builtin(s, &g_VAR_depth);
+    for (int i = 0; i < count; ++i) {
+        RValue id = rv_undef();
+        RValue a[4] = { rv_real(x + zrange(-spread, spread)), rv_real(y + zrange(-30, -6)),
+                        rv_real(depth + (zrand(5) == 4 ? 1 : -1)), rv_real(OBJ_EF_PARTICLE) };
+        F_InstanceCreateDepth(&id, s, s, 4, a);
+        CInstance *p = fight_instance(&id);
+        rv_free(&id);
+        if (!p) continue;
+        fight_set_builtin(p, &g_VAR_sprite_index, SPR_EF_WHITE_DUST);
+        fight_set_builtin(p, &g_VAR_image_alpha, 0.1);
+        fight_set_builtin(p, &g_VAR_image_speed, 0);
+        fight_set_builtin(p, &g_VAR_image_index, zrand(6));
+        fight_set_builtin(p, &g_VAR_image_xscale, zrange(1, 1.2));
+        fight_set_builtin(p, &g_VAR_image_yscale, zrange(1, 1.2));
+        fight_set_bool(p, &g_VAR_blend, zrand(2) == 0);
+        fight_set(p, &g_VAR_col, TOXIC_GREEN);
+        fight_set(p, &g_VAR_appear, 0.2);
+        fight_set(p, &g_VAR_dissapear, 0.05);
+    }
+}
+
+/* the poison hit: wide, weak, a short stun; it does not follow (it lands where the zombie stood) */
+static void toxic_hit(CInstance *s, double damage, double width, double stun) {
+    CInstance *hit = zombie_mask_hit(s, fight_builtin(s, &g_VAR_x), fight_builtin(s, &g_VAR_y) - 21, SPR_MASK_HIT_32);
+    if (!hit) return;
+    fight_set(hit, &g_VAR_stats_dmg, damage);
+    fight_set(hit, &g_VAR_can_follow, 0);
+    fight_set_builtin(hit, &g_VAR_image_xscale, width);
+    fight_set(hit, &g_VAR_stuntime, stun);
+    fight_set(hit, &g_VAR_stats_duration, 2);
+    fight_set(hit, &g_VAR_hit_snd, 1);
+    fight_set(hit, &g_VAR_hit_snd_miss, 0);
+}
+
+typedef struct { double mul, push, xx, yy, hforce, vforce, dur; } Bite;
+static Bite zombie_bite(int move) {
+    Bite b = { 1.0, 2, 21, -21, 8, -4, 5 };                /* the enemy zombie's bite, as it is */
+    if (move == 10 || move == 60) b.yy = -13;              /* crouching: the bite comes in low */
+    else if (move == 100) { b.mul = 1.8; b.push = 6; b.xx = 25; b.hforce = 10; b.vforce = -5; b.dur = 6; }
+    else if (move == 110) { b.mul = 2.2; b.push = 3; b.hforce = 9; b.vforce = -6; b.dur = 6; }
+    return b;
+}
+
+/* alarm[3] (and chained attacks): the strike starts; the bite lands on frame 2 (bite_step) */
+static void bite_start(CInstance *s, CInstance *controller, int move) {
+    fight_set_builtin(s, &g_VAR_sprite_index, fighter_sprites(s)[Z_ATTACK]);
+    fight_set_builtin(s, &g_VAR_image_index, 0);
+    fight_set_builtin(s, &g_VAR_image_speed, 1);
+    if (!fight_get(controller, &g_VAR_is_onair)) fight_set_builtin(s, &g_VAR_hspeed, 0);
+    fight_set(s, &g_VAR_atk, move);
+    fight_set(s, &g_VAR_atk_hit, 1);
+    set_alarm(s, 2, BITE_STEPS);                           /* the strike's last frame: the attack ends */
+    if (zrand(2) == 0 && fight_get(s, &g_VAR_audio_voice_cd) < 120) zombie_voice(s, SND_ZOMB_ATK, 3);
+}
+
+static void bite_step(CInstance *s, CInstance *controller) {
+    if (!(fight_get(s, &g_VAR_atk_hit) > 0)) return;
+    if (!fight_get(controller, &g_VAR_is_attacking) || fight_get(controller, &g_VAR_is_hurt) ||
+        (int)fight_builtin(s, &g_VAR_sprite_index) != fighter_sprites(s)[Z_ATTACK]) {
+        fight_set(s, &g_VAR_atk_hit, 0);                   /* interrupted before the bite */
+        return;
+    }
+    if (fight_builtin(s, &g_VAR_image_index) < BITE_FRAME - 0.001) return;
+    fight_set(s, &g_VAR_atk_hit, 0);
+    int move = (int)fight_get(s, &g_VAR_atk);
+    Bite b = zombie_bite(move);
+    double face = fight_builtin(s, &g_VAR_image_xscale) < 0 ? -1 : 1;
+    double damage = zombie_damage(s, controller);
+    if (!fight_get(controller, &g_VAR_is_onair)) fight_set_builtin(s, &g_VAR_hspeed, face * b.push);
+    CInstance *hit = zombie_mask_hit(s, fight_builtin(s, &g_VAR_x) + face * b.xx,
+                                     fight_builtin(s, &g_VAR_y) + b.yy, SPR_MASK_HIT_16);
+    if (hit) {
+        fight_set(hit, &g_VAR_stats_dmg, damage * b.mul);
+        fight_set(hit, &g_VAR_can_follow, 1);
+        fight_set(hit, &g_VAR_xx, face * b.xx);
+        fight_set(hit, &g_VAR_yy, b.yy);
+        fight_set(hit, &g_VAR_stats_duration, b.dur);
+        fight_set(hit, &g_VAR_can_knock, 1);
+        fight_set(hit, &g_VAR_vforce, b.vforce);
+        fight_set(hit, &g_VAR_hforce, face * b.hforce);
+        fight_set(hit, &g_VAR_hit_snd, 1);
+    }
+    if (move == 110 && toxic(s)) {                         /* the whole cloud at once */
+        toxic_hit(s, damage * 0.9, 4.5, 24);
+        toxic_dust(s, 54, 14);
+        fight_set(s, &g_VAR_cd_toxic_dmg, TOXIC_EVERY);
+    }
+}
+
+/* the toxic zombie's cloud, every step while it is standing (o_mob_ztoxic Step_0) */
+static void toxic_step(CInstance *s, CInstance *controller) {
+    if (zrand(3) == 0) toxic_dust(s, 36, 1);
+    double cd = fight_get(s, &g_VAR_cd_toxic_dmg) - 1;
+    if (!(cd > 0)) {
+        cd = TOXIC_EVERY;
+        toxic_hit(s, zombie_damage(s, controller) / 6, 3, 3);
+    }
+    fight_set(s, &g_VAR_cd_toxic_dmg, cd);
+}
+
+static void groan_step(CInstance *s) {
+    double cd = fight_get(s, &g_VAR_audio_voice_cd);
+    if (cd > 0) fight_set(s, &g_VAR_audio_voice_cd, cd - 1);
+    else if (zrand(300) == 0) zombie_voice(s, SND_ZOMB_GROAN, 6);
+}
+
 void zombie_create(CInstance *s, CInstance *o) {
     gml_Object_o_parent_character_Create_0(s, o);
     bool has_poison = toxic(s);
@@ -121,7 +289,14 @@ void zombie_create(CInstance *s, CInstance *o) {
     fight_set(s, &g_VAR_ef_img_aura, 2);
     fight_set_builtin(s, &g_VAR_sprite_index, spr[Z_STAND]);
     fight_set_builtin(s, &g_VAR_mask_index, 1684);
-    fight_set_builtin(s, &g_VAR_image_speed, 0.23);
+    /* The zombie sprites are timed in frames per second (8-15 fps), like the enemy zombies that
+     * play them at image_speed 1; the stock fighters' 0.23 is for per-step sprites and left the
+     * zombies at a quarter speed (the strike ended before its bite frame was ever shown). */
+    fight_set_builtin(s, &g_VAR_image_speed, bot ? 0.23 : 1.0);
+    fight_set(s, &g_VAR_atk, 0);
+    fight_set(s, &g_VAR_atk_hit, 0);
+    fight_set(s, &g_VAR_cd_toxic_dmg, TOXIC_EVERY);
+    fight_set(s, &g_VAR_audio_voice_cd, 60 + zrand(120));
     set_alarm(s, 0, 1);
 }
 
@@ -137,14 +312,15 @@ void zombie_step(CInstance *s, CInstance *o) {
     gml_Script_scr_plr_step(s, o, &ret, 0, 0);
     rv_free(&ret);
 
-    if (!toxic(s) || !fight_local_active()) return;
+    if (emerald_bot(s) || !fight_local_active()) return;
     CInstance *controller = fight_parent(s);
-    if (!controller || fight_get(controller, &g_VAR_is_dead)) return;
-
-    unsigned frame = (unsigned)fight_get(s, &g_VAR_img_index_aura) + 1;
-    if (frame >= 96) frame = 0;
-    fight_set(s, &g_VAR_img_index_aura, frame);
-    if (frame % 24 == 0) poison_pulse(s, controller, 14);
+    if (!controller || fight_get(controller, &g_VAR_is_dead) || !(fight_get(controller, &g_VAR_plr_hp) > 0)) {
+        fight_set(s, &g_VAR_atk_hit, 0);
+        return;
+    }
+    bite_step(s, controller);
+    if (toxic(s)) toxic_step(s, controller);
+    groan_step(s);
 }
 
 static void bot_attack(CInstance *s, CInstance *o, CInstance *controller, int move, double damage) {
@@ -173,27 +349,18 @@ static void bot_attack(CInstance *s, CInstance *o, CInstance *controller, int mo
 static void zombie_combo(CInstance *s, CInstance *o, int move) {
     CInstance *controller = fight_parent(s);
     if (!controller || online_mode() || fight_get(controller, &g_VAR_is_dead)) return;
-    bool has_poison = toxic(s);
-    bool bot = emerald_bot(s);
-    bool special = move == 100 || move == 110;
-    bool heavy = move >= 50 || move == 3;
-    double damage = fight_get(controller, &g_VAR_plr_dmg);
-    if (!(damage > 0)) damage = fight_get(s, &g_VAR_stats_dmg);
-    double height = move == 10 || move == 60 ? -14 : -25;
     fight_set(s, &g_VAR_combo_next, -1);
     fight_set_bool(s, &g_VAR_combo_nextcombo, false);
     fight_set_bool(controller, &g_VAR_is_attacking, true);
-    fight_set_builtin(s, &g_VAR_image_speed, special ? 0.23 : 0.32);
-    if (bot) {
-        bot_attack(s, o, controller, move, damage);
+    if (!emerald_bot(s)) {
+        bite_start(s, controller, move);
         return;
     }
-    if (move == 1 || move == 2 || move == 50) fight_set(s, &g_VAR_combo_next, move + 1);
-    double reach = special ? 38 : 26;
-    fight_melee(s, o, fighter_sprites(s)[Z_ATTACK], reach, height,
-                damage * (special ? 1.8 : (heavy ? 1.27 : 1.0)), heavy,
-                has_poison ? 0x65ef47 : 0xcab2a9);
-    if (has_poison && special) poison_pulse(s, controller, 24);
+    bool special = move == 100 || move == 110;
+    double damage = fight_get(controller, &g_VAR_plr_dmg);
+    if (!(damage > 0)) damage = fight_get(s, &g_VAR_stats_dmg);
+    fight_set_builtin(s, &g_VAR_image_speed, special ? 0.23 : 0.32);
+    bot_attack(s, o, controller, move, damage);
 }
 
 void zombie_attack(CInstance *s, CInstance *o) {
@@ -211,6 +378,7 @@ void zombie_finish_attack(CInstance *s, CInstance *o) {
     }
     fight_set(s, &g_VAR_combo_next, -1);
     fight_set_bool(s, &g_VAR_combo_nextcombo, false);
+    fight_set(s, &g_VAR_atk_hit, 0);
     fight_set_bool(controller, &g_VAR_is_attacking, false);
     fight_set_bool(controller, &g_VAR_is_airattacking, false);
 }
@@ -218,8 +386,6 @@ void zombie_finish_attack(CInstance *s, CInstance *o) {
 void zombie_draw(CInstance *s, CInstance *o) {
     (void)o;
     CInstance *controller = fight_parent(s);
-    if (controller && toxic(s) && !fight_get(controller, &g_VAR_is_dead))
-        poison_draw(s, (unsigned)fight_get(s, &g_VAR_img_index_aura), 0.74f);
     if (controller && emerald_bot(s) && !fight_get(controller, &g_VAR_is_dead)) {
         float x = (float)fight_builtin(s, &g_VAR_x), y = (float)fight_builtin(s, &g_VAR_y);
         bool attack = fight_get(controller, &g_VAR_is_attacking) > 0.5;
