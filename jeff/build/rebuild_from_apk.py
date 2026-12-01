@@ -28,7 +28,8 @@ subprocess.run([sys.executable, '-I', os.path.join(HERE, 'droidpatch.py'), droid
 items = os.path.join(work, 'creator_items.png')
 subprocess.run([sys.executable, '-I', os.path.join(HERE, '..', 'art', 'creator_items.py'), items], check=True)
 subprocess.run([sys.executable, '-I', os.path.join(HERE, '..', 'art', 'emerald_bot.py'), work], check=True)
-bot_sprites = {f'assets/{p.name}': str(p) for p in Path(work).glob('emerald_bot_*.png')}
+bot_sprites = {f'assets/{p.name}': str(p) for pattern in ('emerald_bot_*.png', 'emerald_fx_*.png')
+               for p in Path(work).glob(pattern)}
 subprocess.run([sys.executable, '-I', os.path.join(HERE, '..', 'art', 'creator_cards.py'), apk, droid, work], check=True)
 cards = {f'assets/{name}': os.path.join(work, name) for name in ('creator_original_moves.png', 'roster_cards.png')}
 base = os.path.join(work, 'libyoyo.coco.so')
@@ -37,10 +38,15 @@ elf = build.build_native(work, base, assets, droid)
 lib = os.path.join(work, 'libyoyo.so')
 subprocess.run([sys.executable, '-I', os.path.join(HERE, 'elfpatch.py'), base, elf, lib], check=True)
 effects = build.stage_effects(assets, os.path.join(work, 'pcm'), shipped=z, replacements=extra)
+effects.update(build.stage_effects(work, os.path.join(work, 'pcm')))     # Emerald Bot's sounds (rendered above)
 replacements = {'lib/arm64-v8a/libyoyo.so': lib, 'assets/game.droid': droid_new,
                 'assets/creator_items.png': items, **bot_sprites, **cards, **effects, **extra}
 for name in z.namelist():
     if name.startswith('assets/cosmic_frog_') and name.endswith('.png'):
+        replacements[name] = ''
+    # Emerald Bot sheets an older build shipped that the Mk-II doesn't use (strike, idle, shock ...)
+    if name.startswith(('assets/emerald_bot_', 'assets/emerald_fx_')) and name.endswith('.png') \
+            and name not in replacements:
         replacements[name] = ''
 assert 'classes5.dex' in replacements, 'Pass classes5.dex=<compiled Creator picker dex>. See README.'
 out = os.path.join(work, 'WOTU_COCO69_Jeff_rebuilt.apk')

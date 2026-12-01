@@ -82,6 +82,16 @@ void zombie_draw(CInstance *, CInstance *);
 void zombie_face(CInstance *, CInstance *);
 void zombie_attack(CInstance *, CInstance *);
 void zombie_finish_attack(CInstance *, CInstance *);
+
+/* Emerald Bot Mk-II (emerald.c) */
+void emerald_create(CInstance *, CInstance *);
+void emerald_step(CInstance *, CInstance *);
+void emerald_draw(CInstance *, CInstance *);
+void emerald_gui(CInstance *, CInstance *);
+void emerald_face(CInstance *, CInstance *);
+void emerald_alarm2(CInstance *, CInstance *);
+void emerald_alarm3(CInstance *, CInstance *);
+void emerald_destroy(CInstance *, CInstance *);
 int emerald_bot_face(CInstance *);
 
 
@@ -94,7 +104,7 @@ void creator_appearance_item_draw(CInstance *, CInstance *);
 void blood_draw(CInstance *, CInstance *);
 void impact_gui(CInstance *, CInstance *);
 
-static YYCodeFunc g_funcs[MOD_FUNC_COUNT + 43];
+static YYCodeFunc g_funcs[MOD_FUNC_COUNT + 51];
 
 void creator_stock_event(int code, CInstance *s, CInstance *o) {
     if (code >= 0 && code < MOD_FUNC_COUNT && g_funcs[code].func)
@@ -160,6 +170,14 @@ void jeff_initllvm(char *vars) {
     add(&n, "gml_Object_o_creator_item_Draw_0", (void *)creator_appearance_item_draw);       /* 0xe8d */
     add(&n, "gml_Object_o_control_game_Draw_73", (void *)blood_draw);                       /* 0xe8e */
     add(&n, "gml_Object_o_control_game_Draw_75", (void *)impact_gui);                       /* 0xe8f */
+    add(&n, "gml_Object_o_emerald_bot_Create_0", (void *)emerald_create);                   /* 0xe90 */
+    add(&n, "gml_Object_o_emerald_bot_Step_0", (void *)emerald_step);                       /* 0xe91 */
+    add(&n, "gml_Object_o_emerald_bot_Draw_0", (void *)emerald_draw);                       /* 0xe92 */
+    add(&n, "gml_Object_o_emerald_bot_Draw_64", (void *)emerald_gui);                       /* 0xe93 */
+    add(&n, "gml_Object_o_emerald_bot_Alarm_0", (void *)emerald_face);                      /* 0xe94 */
+    add(&n, "gml_Object_o_emerald_bot_Alarm_2", (void *)emerald_alarm2);                    /* 0xe95 */
+    add(&n, "gml_Object_o_emerald_bot_Alarm_3", (void *)emerald_alarm3);                    /* 0xe96 */
+    add(&n, "gml_Object_o_emerald_bot_Destroy_0", (void *)emerald_destroy);                 /* 0xe97 */
     *(YYCodeFunc **)(vars + 0x28) = g_funcs;
     *(int *)(vars + 0x14) = n;
 }
@@ -212,8 +230,8 @@ RValue *jeff_get_char(CInstance *s, CInstance *o, RValue *ret, int argc, RValue 
         return ret;
     }
     if (s && !online_mode() && id == EMERALD_BOT_CHAR_ID) {
-        put_char(s, "Emerald Bot", "Jade Sentinel", OBJ_EMERALD_BOT, emerald_bot_face(s),
-                 3200, 68, 15, 74, 78);
+        put_char(s, "Emerald Bot", "Jade Sentinel Mk-II", OBJ_EMERALD_BOT, emerald_bot_face(s),
+                 3400, 64, 14, 97, 93);
         if (ret) { rv_free(ret); *ret = rv_undef(); }
         return ret;
     }

@@ -8,8 +8,9 @@ GameMaker data files are full of absolute file offsets, so nothing is inserted i
 * the new object structs, names and event lists are appended at the end of the file (inside the
   last chunk, AUDO, exactly where the mod put its own objects); FORM/AUDO sizes grow.
 
-Event CodeIds index the YYC function table: 0xe65.. are Jeff's, 0xe6d.. Scyther's, 0xe76.. Grey's functions
-appended by src/hooks.c (jeff_initllvm); the rest are reused original functions or shared zombie events.
+Event CodeIds index the YYC function table: 0xe65.. are Jeff's, 0xe6d.. Scyther's, 0xe76.. Grey's, 0xe82.. the
+zombies', 0xe90.. Emerald Bot's functions appended by src/hooks.c (jeff_initllvm); the rest are reused originals.
+Mod objects the input APK already has (a rebuild) get their event lists brought up to the tables.
 
 Also carries the "shaderfix" (from the user's WOTU_Scyther_shaderfix.apk): the game's screen
 distortion shader computes `0.05 / d` with d = min(0.25, dot(B,B)), which is 0 at the exact centre
@@ -49,8 +50,14 @@ ZOMBIE_EVENTS = {
     0: [(0, 0xe82)], 2: [(0, 0xe85), (2, 0xe87), (3, 0xe86), (4, ALARM4)],
     3: [(0, 0xe83)], 4: [(OBJ_PARENT_SOLID, SOLID)], 8: [(0, 0xe84)],
 }
+# Emerald Bot Mk-II (src/emerald.c): its own events since v22 (it used the zombies' before)
+EMERALD_EVENTS = {
+    0: [(0, 0xe90)], 1: [(0, 0xe97)],
+    2: [(0, 0xe94), (2, 0xe95), (3, 0xe96), (4, ALARM4)],
+    3: [(0, 0xe91)], 4: [(OBJ_PARENT_SOLID, SOLID)],
+    8: [(0, 0xe92), (64, 0xe93)]}
 OBJECTS.extend([('o_player_zombie', ZOMBIE_EVENTS), ('o_player_toxic_zombie', ZOMBIE_EVENTS),
-                ('o_emerald_bot', ZOMBIE_EVENTS)])
+                ('o_emerald_bot', EMERALD_EVENTS)])
 START_SPRITE = {'o_player_zombie': 2296, 'o_player_toxic_zombie': 2306}
 
 
@@ -191,6 +198,37 @@ def main():
                        if u32(d, e) == sub and u32(d, e + 4) == 1]
             assert len(actions) == 1, (key, kind, sub)
             struct.pack_into('<I', d, actions[0] + 32, code)
+
+    # mod objects the input already has: bring their events up to the tables above (an event whose
+    # code changed is retargeted in place, a missing one is added; e.g. Emerald Bot's own events)
+    for name, events in OBJECTS[:max(0, min(len(OBJECTS), n - base_count))]:
+        q = u32(d, objt + 4 + 4 * names.index(name))
+        ev = q + 84 + 8 * u32(d, q + 80)
+        assert u32(d, ev) == 15, f'{name}: unexpected object layout'
+        for etype, evs in events.items():
+            lst = u32(d, ev + 4 + 4 * etype)
+            old_ptrs = [u32(d, lst + 4 + 4 * k) for k in range(u32(d, lst))]
+            existing = {u32(d, e): e for e in old_ptrs}
+            new_ptrs = []
+            for sub, code in evs:
+                if sub in existing:
+                    e = existing[sub]
+                    assert u32(d, e + 4) == 1, f'{name} {etype}/{sub}: expected one action'
+                    act = u32(d, e + 8)
+                    if u32(d, act + 32) != code:
+                        print(f'{name} event {etype}/{sub}: code {u32(d, act + 32):#x} -> {code:#x}')
+                        struct.pack_into('<I', d, act + 32, code)
+                    continue
+                act = here()
+                put('<14i', 1, 603, 7, 0, 0, 0, 2, 0, code, 0, -1, 0, 0, 0)
+                e = here()
+                put('<III', sub, 1, act)
+                new_ptrs.append(e)
+            if new_ptrs:
+                nl = here()
+                put('<I', len(old_ptrs) + len(new_ptrs)); [put('<I', x) for x in old_ptrs + new_ptrs]
+                struct.pack_into('<I', d, ev + 4 + 4 * etype, nl)
+                print(f'{name} event type {etype}: added', [(sub, hex(c)) for sub, c in evs if sub not in existing])
 
     # take over / extend events of existing objects
     for name, repl, adds in PATCH:

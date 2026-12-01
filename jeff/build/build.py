@@ -56,6 +56,7 @@ def build_native(work, libyoyo, assets, droid):
     run([sys.executable, '-I', os.path.join(ROOT, 'art', 'scyther', 'manifest.py'), assets,
          os.path.join(gen, 'scyther_assets.h')])
     run([sys.executable, '-I', os.path.join(ROOT, 'art', 'grey', 'grey_manifest.py'), assets, gen])
+    run([sys.executable, '-I', os.path.join(ROOT, 'art', 'emerald', 'manifest.py'), os.path.join(gen, 'emerald_assets.h')])
     run([sys.executable, '-I', os.path.join(HERE, 'gen_engine.py'), libyoyo,
          os.path.join(gen, 'engine.ld'), os.path.join(gen, 'engine_vars.h')])
     run([sys.executable, '-I', os.path.join(HERE, 'gen_stage.py'), droid, os.path.join(gen, 'stage_decor.h')])
@@ -65,7 +66,8 @@ def build_native(work, libyoyo, assets, droid):
     build_header(droid, os.path.join(gen, "creator_appearance.h"), os.path.join(gen, "engine.ld"))
     objs = []
     for c in ('jeff.c', 'scyther.c', 'grey.c', 'hooks.c', 'combat.c', 'creator.c',
-              'creator_combos.c', 'creator_appearance.c', 'namecards.c', 'zombie.c', 'blood.c', 'impact.c', 'impact_art.c', 'libc.c'):
+              'creator_combos.c', 'creator_appearance.c', 'namecards.c', 'zombie.c', 'emerald.c', 'blood.c', 'impact.c',
+              'impact_art.c', 'libc.c'):
         o = os.path.join(gen, c[:-2] + '.o')
         run(['clang'] + CFLAGS + ['-I', gen, '-I', SRC, '-c', os.path.join(SRC, c), '-o', o])
         objs.append(o)

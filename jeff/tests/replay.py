@@ -602,6 +602,135 @@ elif SCEN == 'custom':                    # a creator-made character with the bo
     for f in range(1, 140):
         call('cust_step', cu.ptr, cu.ptr)
         if f in (12, 40, 80, 118, 126): frames.append(cframe())
+elif SCEN.startswith('emerald'):         # Emerald Bot Mk-II: every move, both skills, ORBITAL JUDGMENT
+    scy.set('x', -500); foe.set('x', -900)                         # the stand-ins out of shot
+    def em_side(team, x, face):
+        c = new_inst(431)
+        for k, v in (('plr_team', team), ('plr_dmg', 64), ('plr_energy', 100), ('plr_maxenergy', 100), ('plr_hp', 3400),
+                     ('plr_controller', 1), ('can_gethurt', 1), ('can_move', 1), ('can_attack', 1)): c.set(k, v)
+        for k in ('key_defend', 'keyp_special', 'key_down', 'is_hurt', 'is_fallen', 'is_dead', 'is_onair', 'is_attacking',
+                  'is_airattacking', 'is_defending', 'is_charging', 'is_running'): c.set(k, 0)
+        b = new_inst(690); b.set('x', x); b.set('y', 300); b.set('image_xscale', face); b.set('image_alpha', 1); b.set('depth', 0)
+        call('emerald_create', b.ptr, b.ptr); b.set('parent', c.id); c.set('plr_child', b.id)
+        b.set('leavecombo_penaltytime', 8)
+        call('emerald_face', b.ptr, b.ptr)
+        return b, c
+    eb, ec = em_side(1, 280, 1)
+    sb, sc = em_side(2, 360, -1)                                    # a sparring partner: another Emerald Bot
+    def eframe(gui=False):
+        global canvas, VX, VY, Z
+        canvas = np.zeros((int(VH * Z), int(VW * Z), 3), np.float32); canvas[...] = BG
+        canvas[::48, :] = (0.25, 0.4, 0.8); canvas[:, ::48] = (0.25, 0.4, 0.8)
+        for b in (sb, eb):
+            state['blend'] = 0
+            call('emerald_draw', b.ptr, b.ptr)
+        if gui:
+            sv = (VX, VY, Z); VX, VY, Z = 0.0, 0.0, 1
+            state['blend'] = 0
+            call('emerald_gui', eb.ptr, eb.ptr)
+            VX, VY, Z = sv
+        return Image.fromarray((np.clip(canvas, 0, 1) * 255).astype(np.uint8))
+    def etick(b, c, press=True):
+        a2 = b.arr.get(('alarm', 2), -1)
+        if a2 is not None and a2 > 0:
+            a2 -= 1; b.arr[('alarm', 2)] = a2
+            if a2 == 0:
+                b.arr[('alarm', 2)] = -1
+                if press: b.set('combo_nextcombo', 1)
+                call('emerald_alarm2', b.ptr, b.ptr)
+        call('emerald_step', b.ptr, b.ptr)
+        n = sprites.get(int(b.get('sprite_index')), ('', 1))[1]
+        if (b.get('image_speed') or 0) > 0: b.set('image_index', ((b.get('image_index') or 0) + b.get('image_speed')) % n)
+        x = b.get('x') + (b.get('hspeed') or 0); y = b.get('y') + (b.get('vspeed') or 0); vs = b.get('vspeed') or 0
+        if y < 300: vs += 0.45; c.set('is_onair', 1)
+        else: y = 300; vs = 0; c.set('is_onair', 0)
+        b.set('x', min(max(x, 120), 680)); b.set('y', y); b.set('vspeed', vs); b.set('hspeed', 0)
+    marks = {}
+    # the partner reacts to the hitboxes the bot makes (a preview stand-in for the game's hit pipeline):
+    # a stagger pushed back by hforce, a launch (vforce) on a knockdown, then down on the floor for a while
+    react = dict(kind=None, t=0, push=0.0)
+    seen = [next_id[0]]
+    MASK = {656: 20, 658: 24, 659: 32, 660: 64}
+    def partner_hits():
+        new = [insts[k] for k in sorted(insts) if k >= seen[0] and insts[k].obj == 224]
+        seen[0] = next_id[0]
+        for h in new:
+            size = MASK.get(int(h.get('sprite_index') or 0), 32)
+            hw, hh = size * abs(h.get('image_xscale') or 1) / 2, size * abs(h.get('image_yscale') or 1) / 2
+            hx, hy, px, py = h.get('x'), h.get('y'), sb.get('x'), sb.get('y')
+            if h.get('obj_parent') != ec.id or hx + hw < px - 13 or hx - hw > px + 13 or hy + hh < py - 40 or hy - hh > py:
+                continue
+            if react['kind'] == 'down': continue
+            if h.get('can_knock') == 1:
+                react.update(kind='launch', t=0)
+                sb.set('vspeed', h.get('vforce') or -6.0); sb.set('hspeed', h.get('hforce') or 0.0)
+                sc.set('is_hurt', 1)
+            elif react['kind'] == 'launch':
+                sb.set('vspeed', min(sb.get('vspeed') or 0, -2.5))          # juggled
+            else:
+                react.update(kind='stun', t=int(min(h.get('stuntime') or 10, 20)), push=h.get('hforce') or 0.0)
+                sb.set('sprite_index', sb.get('spr_hurt')); sb.set('image_index', 0); sc.set('is_hurt', 1)
+    def partner_tick():
+        call('emerald_step', sb.ptr, sb.ptr)
+        k = react['kind']
+        if k == 'stun':
+            react['t'] -= 1
+            sb.set('x', min(max(sb.get('x') + react['push'], 120), 680)); react['push'] *= 0.7
+            if react['t'] <= 0:
+                react['kind'] = None; sc.set('is_hurt', 0); sb.set('sprite_index', sb.get('spr_stand'))
+        elif k == 'launch':
+            x = sb.get('x') + (sb.get('hspeed') or 0); y = sb.get('y') + (sb.get('vspeed') or 0)
+            vs = (sb.get('vspeed') or 0) + 0.45
+            if y >= 300 and vs > 0:
+                y = 300; vs = 0; sb.set('hspeed', 0); react.update(kind='down', t=40)
+                sb.set('sprite_index', sb.get('spr_fallen')); sc.set('is_hurt', 0); sc.set('is_fallen', 1)
+            else:
+                sb.set('sprite_index', sb.get('spr_hurtup') if vs < 0 else sb.get('spr_hurtdown'))
+            sb.set('x', min(max(x, 120), 680)); sb.set('y', y); sb.set('vspeed', vs)
+        elif k == 'down':
+            react['t'] -= 1
+            if react['t'] <= 0:
+                react['kind'] = None; sc.set('is_fallen', 0); sb.set('sprite_index', sb.get('spr_stand'))
+        n = sprites.get(int(sb.get('sprite_index')), ('', 1))[1]
+        if (sb.get('image_speed') or 0) > 0: sb.set('image_index', ((sb.get('image_index') or 0) + sb.get('image_speed')) % n)
+    def both(press=True, gui=False):
+        etick(eb, ec, press); partner_hits(); partner_tick(); frames.append(eframe(gui))
+    def erun(name, start, n=220, press=True, setup=None, gui=False, tail=10):
+        marks[name] = len(frames)
+        eb.set('combo_next', start)
+        if setup: setup()
+        call('emerald_alarm3', eb.ptr, eb.ptr)
+        for f in range(n):
+            both(press, gui)
+            if ec.get('is_attacking') == 0 and f > 4: break
+        for f in range(tail): both(False, gui)
+    def place(x=280, foe_x=360):
+        eb.set('x', x); eb.set('y', 300); eb.set('image_xscale', 1); sb.set('x', foe_x); sb.set('y', 300)
+        eb.set('sprite_index', eb.get('spr_stand')); eb.set('image_speed', 0.18)
+        react.update(kind=None, t=0, push=0.0); sc.set('is_hurt', 0); sc.set('is_fallen', 0)
+        sb.set('sprite_index', sb.get('spr_stand')); sb.set('hspeed', 0); sb.set('vspeed', 0); seen[0] = next_id[0]
+    def jump(): eb.set('y', 228); eb.set('vspeed', -2); ec.set('is_onair', 1)
+    marks['idle'] = 0
+    for _ in range(40): both(False)                                  # idle: the drones orbit, the core breathes
+    marks['guard'] = len(frames)
+    ec.set('is_defending', 1); eb.set('sprite_index', eb.get('spr_defend'))
+    for _ in range(24): both(False)
+    ec.set('is_defending', 0)
+    place(); erun('combo A', 1)
+    place(); erun('combo B', 50)
+    place(); erun('crouch A', 10, press=False)
+    place(); erun('crouch B', 60, press=False)
+    place(220); erun('air A', 11, press=False, setup=jump, tail=30)
+    place(220); erun('air B', 61, press=False, setup=jump)
+    place(180, 430); erun('RAIL CANNON', 100, press=False, tail=16)
+    place(200, 440); erun('DRONE SWARM', 110, press=False, tail=10)
+    place(250, 400)
+    marks['ORBITAL JUDGMENT'] = len(frames)
+    ec.set('plr_energy', 100); ec.set('key_defend', 1); ec.set('keyp_special', 1)
+    both(False, True)
+    ec.set('key_defend', 0); ec.set('keyp_special', 0)
+    for _ in range(215): both(False, True)
+    print('marks', marks)
 elif SCEN == 'void':
     ctrl.set('key_defend', 1); ctrl.set('keyp_special', 1); ctrl.set('plr_energy', 100)
     tick(); ctrl.set('key_defend', 0)

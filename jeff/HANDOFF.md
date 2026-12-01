@@ -15,6 +15,41 @@ Scratch root: `S=/tmp/claude-0/-home-user-mod-this-game-claude/51a3ce15-244d-502
 - Run python art/move scripts WITHOUT `-I` (they import sibling modules): `$S/venv/bin/python art/grey/moves.py <out.h>`.
 - Deliverables go in `$S/deliver`. Last shipped: `WOTU_COCO69_Jeff_Scyther_Grey_v10.apk`.
 
+## v22 (Emerald Bot Mk-II "Jade Sentinel") — BUILT
+User: "Now overwhelmgly upgrade green bot". Emerald Bot (roster 1011, object 690 `o_emerald_bot`) rebuilt.
+- Art (`art/emerald/`, rendered by `art/emerald_bot.py <out>`): `mech.py` = posed rig of polygon plates
+  (bevel lighting, ink outline, palettes J/S/G/E, 112x96 frames, feet at 56,88, SC 0.86); `anims.py` = 27
+  keyframed strips; `fx.py` = 16 effect strips (rail body/head/hit, burst, arc, hex, drone, spark, shock, emp,
+  pillar(+base), sat, reticle, orb, glow); `emerald_sfx.py` = 9 synthesized oggs; `manifest.py <header>` ->
+  `gen/emerald_assets.h`: EM_*/EMF_* sprite table, ES_* sound table, and `k_em_points` = each body frame's
+  front fist / cannon tip and chest core (the code aims beams / glows with it). `mech.LAST_CORE` feeds it.
+- Code: `src/emerald.c` (own events; `zombie.c` is zombies only). Table entries 0xe90..0xe97 = create, step,
+  draw, Draw GUI (64), alarm0 face, alarm2, alarm3, destroy -> 51 added callbacks (`g_funcs[+51]`).
+  `droidpatch.py`: `EMERALD_EVENTS`; mod objects the input APK already has get their event lists synced
+  (codes retargeted in place, missing events appended) - the v19.5 APK had o_emerald_bot on zombie events.
+  `rebuild_from_apk.py` ships `emerald_bot_*.png` + `emerald_fx_*.png`, drops the old sheets (strike, idle,
+  shock...), stages `emerald_*.ogg` -> pcm (`pcm_audio.EFFECT_PREFIXES` + "emerald_").
+- Mechanics: blows land on the strike frame (`act_t`, combo_active); attack strips are driven with
+  image_speed 0 and held on the last frame (no wrap); jumps (uppercut hop, Meteor Stomp) set vspeed AFTER
+  scr_plr_step so the bot leaves the floor; homing step-in like Jeff's (hspeed += v for 6 steps); orbs work
+  like Grey's projectiles (visual, hitbox made where they meet the opponent / the floor = last standing y).
+  RAIL: 14-frame strip, fires at 38, 5 hits across to the camera edge (len/64 mask scale), recoil lunge.
+  DRONES: flank the target, 6 bolts, EMP at 66. ORBITAL JUDGMENT: shield+skill on a full bar (CPU: skill),
+  needs can_attack (a held fighter can't counter-ult); lock 0-44, GUI cutaway 44-104 (stars, planet rim in
+  rows, satellite, its shot), white-out, pillar ticks every 8 frames from 108 (8 hits, unblockable), blow at
+  172 (12x dmg, knock), pillar stays at the blow point; target held each step until the blow (its
+  controller can_move/can_attack false, x pinned); caster can_gethurt false, depth -15000. Releases use the
+  remembered controller ids (`tgt_ctrl`, `my_ctrl`) - FUZZ CAUGHT: a caster whose parent link broke mid-strike
+  stayed unhurtable.
+- The blob must not have absolute relocations: no static tables of `&g_VAR_*` (create uses state_strip calls).
+- Tests: emu_test [34d]-[34k] (roster, strips, both chains with real alarm timing, crouch/air moves, rail,
+  drones, ult incl. CPU / no target / no bar / can't attack / destroyed / link broken, guard, online);
+  `tests/fuzz_emerald.py <so> <elf> <ld> <frames> <seed>` (4 bots, ults, hurts, destroy+respawn, NaN values,
+  online spells; checks nobody is left held or unhurtable). Preview: `tests/replay.py ... <assets=work dir>
+  <out> emerald` (a second Emerald Bot as the sparring partner reacts to the hitboxes).
+- Build: `$S/venv/bin/python -I jeff/build/rebuild_from_apk.py $S/v195/v195.apk $S/rb22c jeff/rebuild_metadata
+  $S/key classes5.dex=$S/jbuild21/dex/classes.dex` (Java unchanged since v21).
+
 ## v21 (impact frames, more blood, Blood / Impact Frames switches) — BUILT
 User: "add more blood and a toggle on/off for it in cheats ... add impact frames to ... extremely strong
 strikes ... takes a picture of the frame and immediately makes it an impact frame ... toggle button too", then

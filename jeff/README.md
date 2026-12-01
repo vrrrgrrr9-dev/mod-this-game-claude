@@ -1,5 +1,37 @@
 # Jeff, Black Holing Scyther and Grey — new fighters for the WOTU Coco mod
 
+## v22 Emerald Bot Mk-II "Jade Sentinel"
+
+Emerald Bot is rebuilt from scratch: an emerald war-mech with its own code, art, effects and sounds.
+Before, it ran on the zombies' code. Like the other added fighters, it is offline only.
+
+- **Look:** a plated mech in pixel art, rendered from a posed rig. It has 27 animations: stand, walk,
+  run, jump, fall, crouch, guard, three hurt poses, knockdown, charge, and every attack. Its chest core
+  glows and pulses. It has a visor slit, thrusters, a forearm blade, and an arm that turns into a
+  cannon. Two drones orbit its shoulders, and guarding raises a hex shield. It has a new face card.
+- **Stats:** 3400 HP and 64 damage. It is a little slower on foot and faster in the air.
+- **Attack A (plasma fists):** Plasma Jab → Piston Cross → Twin Hammer (both fists into the floor) →
+  Rocket Uppercut (launches; the thrusters lift it).
+- **Attack B (forearm blade):** Arc Blade → Reverse Arc (pops them up) → Saw Spin (three cuts) →
+  Meteor Stomp (a thruster jump, then the fists come down with a shockwave that knocks down).
+- **Down + A / B:** Plasma Jet (a short beam) / Pulse Slam (a ring of force that knocks down).
+- **In the air, A / B:** Plasma Orb (a mortar shot that splashes on the floor) / Thruster Dive (a
+  diving kick).
+- **Skill 1, RAIL CANNON:** the arm becomes a cannon, charges, and fires a beam to the edge of the
+  screen. It hits five times and the last hit knocks down. The recoil slides it back. If it is hit
+  while charging, the shot is lost.
+- **Skill 2, DRONE SWARM:** the two drones fly out, flank the opponent and fire three bolts each.
+  Then they come home and the core lets off an EMP nova that blows the opponent away.
+- **Special, ORBITAL JUDGMENT (Shield + Skill on a full bar; the CPU uses it too):** it locks on and
+  holds the opponent. The view cuts to orbit, where its satellite charges over the planet's rim and
+  fires. Back on the ground, a pillar of emerald light comes down from the sky. It burns eight times
+  (unblockable), then the final blow (12× damage) sends the opponent flying. The bot can't be hurt
+  while it calls the strike.
+- Every blow lands on its animation's strike frame and steps in toward a close opponent. Full combos
+  trigger the v21 impact frames.
+
+The Java side did not change: reuse the v21 `classes5.dex`.
+
 ## v21 Impact frames, more blood, two new switches
 
 - **Impact frames:** the blow that finishes a full combo freezes into a stylized picture of that
@@ -111,9 +143,9 @@ Rebuild over the shipped v19.5 APK:
 - The six original-move selectors contain 69 textured choices. Scroll
   the item strip past the stock choices. Saving binds each selection to
   the edited form, including the first custom character.
-- Emerald Bot replaces Cosmic Frog in the offline roster. It has its
-  own card and walking art, a rail shot, and a shock pulse. Select it as
-  a CPU opponent in Training or play it yourself.
+- Emerald Bot replaces Cosmic Frog in the offline roster. Select it as
+  a CPU opponent in Training or play it yourself. (v22 rebuilt it as the
+  Mk-II; see the top of this file.)
 
 ### Rebuild v19.3 from the signed v18.1 APK
 

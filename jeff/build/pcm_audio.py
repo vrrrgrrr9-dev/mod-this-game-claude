@@ -4,7 +4,7 @@ from pathlib import Path
 import subprocess
 
 
-EFFECT_PREFIXES = ("jeff_", "scyther_", "grey_")
+EFFECT_PREFIXES = ("jeff_", "scyther_", "grey_", "emerald_")
 SAMPLE_RATE = 44100
 
 
