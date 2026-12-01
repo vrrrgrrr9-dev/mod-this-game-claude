@@ -49,8 +49,10 @@ User sent YouTube comments ("See? Please do their requests"), then: "Follow what
 - Cheats panel (ModSettings.java): sections Effects {9,10} / Fight cheats {0,1,11,6,7,8} / Unlocks {2,4,3,5}; grid
   2 per row in landscape. Bits unchanged. classes5.dex rebuilt ($S/jbuild25).
 - Tests: emu_test [3c] online mask, [34c] fixed scale + 30 fps duration, [41] Instant Powers (stock/Creator path +
-  every added fighter). fuzz_emerald flips the switch; $S/tools2/fuzz25.py = fuzz.py with human plr_controller 1 +
-  the switch + online flips.
+  every added fighter) - 678/678 on the shipped build ($S/rb25c). fuzz_emerald flips the switch (seeds 1-3 clean);
+  $S/tools2/fuzz25.py = fuzz.py with human plr_controller 1 + the switch + online flips (seeds 7, 11 clean);
+  fuzz_impact seed 3 clean. Grey's axe frees him after 14 frames: the 8-frame swing + its 6-frame hit-stop.
+  Preview: replay `emerald_instant` -> $S/deliver/instant_powers_preview.mp4 (labels: $S/ip/label.py).
 
 ## v24 (Emerald Bot effects) — BUILT
 User: "Add more effects to emerald bot".
