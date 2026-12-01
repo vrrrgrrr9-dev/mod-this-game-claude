@@ -314,7 +314,11 @@ void jeff_charsel_ext(CInstance *s) {
  * TransferBridge.nativeSetCheats and read by every cheat in the mod's native code.
  *
  * We keep the player's choice ourselves and make the word the game reads 0 while in online / LAN
- * play (global.game_gm == 2), and the choice otherwise:
+ * play (global.game_gm == 2), and the choice otherwise - except Chicken Characters (bit 2), which
+ * passes online as the player set it. The Coco code reads that bit only for the select list and the
+ * chickens' unlocked flags, never in a fight, so it changes nothing in a match between two phones
+ * that both have the Coco mod (they are the only ones that can load a chicken: an opponent without
+ * the mod can crash, which is why their cards say MOD ONLY online - namecards.c):
  *  - nativeSetCheats (0x3055e50) branches to jeff_cheats_set. It runs on the Android UI thread, so
  *    it touches no game state: it stores the choice and applies it unless the game thread last saw
  *    online mode;
@@ -324,6 +328,7 @@ void jeff_charsel_ext(CInstance *s) {
  *    the settings menu stays: switches flipped there apply in local fights.
  * ------------------------------------------------------------------------------------------- */
 #define CHEAT_BITS 0x1ffu                    /* the nine switches (nativeSetCheats masks the same) */
+#define ONLINE_SWITCHES (1u << 2)            /* Chicken Characters: which fighters can be picked, nothing else */
 #define COCO_CHEATS_DEFAULT 0x1fu            /* the word's value in the Coco build (checked by elfpatch) */
 extern unsigned coco_cheat_word;             /* jeff.ld: the mod's cheat word */
 static unsigned g_cheats_user = COCO_CHEATS_DEFAULT;   /* what the player picked */
@@ -340,14 +345,15 @@ void jeff_cheats_set(void *env, void *cls, int mask) {
     (void)env; (void)cls;
     unsigned m = (unsigned)mask & CHEAT_BITS;
     __atomic_store_n(&g_cheats_user, m, __ATOMIC_RELEASE);
-    cheats_put(__atomic_load_n(&g_cheats_online, __ATOMIC_ACQUIRE) ? 0 : m);
+    cheats_put(__atomic_load_n(&g_cheats_online, __ATOMIC_ACQUIRE) ? (m & ONLINE_SWITCHES) : m);
 }
 
 /* once a frame, on the game thread, before the frame's events run */
 void jeff_frame(void) {
     int on = online_mode();
     __atomic_store_n(&g_cheats_online, on, __ATOMIC_RELEASE);
-    cheats_put(on ? 0 : __atomic_load_n(&g_cheats_user, __ATOMIC_ACQUIRE));
+    unsigned user = __atomic_load_n(&g_cheats_user, __ATOMIC_ACQUIRE);
+    cheats_put(on ? (user & ONLINE_SWITCHES) : user);
 }
 
 /* RunnerJNILib.Process entry: its first instruction (str d10, [sp, #-0x80]!) is replaced by a branch

@@ -404,6 +404,11 @@ STUB = {
     'YYGML_CallLegacyFunction': st_legacy, 'YYGML_draw_sprite_ext': st_draw_ext, 'YYGML_draw_self': st_draw_self,
     'YYGML_shader_reset': lambda: calls.append(('shader_reset',)),
     'YYGML_draw_text_color': lambda: calls.append(('text_color', cstr(X(0)))),
+    'YYGML_draw_text_transformed_color': lambda: calls.append(('text_tf', cstr(X(0)), round(S(0), 2), round(S(1), 2), round(S(2), 3), round(S(3), 3), W(1))),
+    'F_StringWidth': lambda: rv_write(X(0), 6.0 * len(args_rv(1, X(4))[0][1] or '')),
+    'F_StringHeight': lambda: rv_write(X(0), 12.0),
+    'F_DrawGetColor': lambda: rv_write(X(0), float(state.get('draw_colour', 0xffffff))),
+    'F_DrawGetAlpha': lambda: rv_write(X(0), 1.0),
     'YYGML_draw_set_alpha': lambda: None, 'YYGML_draw_set_colour': lambda: calls.append(('colour', W(0))),
     'YYGML_draw_rectangle': lambda: calls.append(('rect', round(S(0)), round(S(1)), round(S(2)), round(S(3)))),
     'F_SpriteAdd': st_sprite_add, 'F_SpriteExists': st_noop_ret, 'F_AudioCreateStream': st_stream,
@@ -592,7 +597,12 @@ check(uc.reg_read(UC_ARM64_REG_SP) == sp0 - 0x80 and struct.unpack('<Q', uc.mem_
       "Process's first instruction (str d10, [sp, #-0x80]!) done by the hook")
 check(cheat_word() == 0, 'online: every cheat off')
 call_at(0x3055e50, 0, 0, 0x1ff)
-check(cheat_word() == 0, 'online: switching them on in the dialog changes nothing')
+check(cheat_word() == 0x4, f'online: of the switches only Chicken Characters goes through ({cheat_word():#x})')
+call_at(0x3055e50, 0, 0, 0x1fb)
+check(cheat_word() == 0, 'online: Chicken Characters off means no chickens')
+call_at(0x3055e50, 0, 0, 0x1ff)
+check(call('local_cheat_enabled', 1) == 0 and call('local_cheat_enabled', 0x40) == 0 and call('local_cheat_enabled', 0x80) == 0,
+      'online: mana, HP and immunity stay off for the mod code too')
 calls.clear()
 HOOKS[BASE + 0x303c3d0] = lambda: calls.append(('coco_button', X(0), round(S(0), 1), X(3)))
 uc.reg_write(UC_ARM64_REG_Q0, struct.unpack('<I', struct.pack('<f', 42.0))[0])
@@ -2360,6 +2370,28 @@ tile.set('charsel_char', 6)
 calls.clear()
 call_at(0x16e4868, tile.ptr, tile.ptr)
 check(('native_roster_card',) in calls, 'base roster card keeps the native draw path')
+glob.set('game_gm', 2.0)
+tile.set('x', 100); tile.set('y', 50); tile.set('image_xscale', 1); tile.set('image_yscale', 1)
+for char_id in (1000, 1001, 1003, 1004):
+    tile.set('charsel_char', char_id)
+    calls.clear()
+    call_at(0x16e4868, tile.ptr, tile.ptr)
+    badge = [c for c in calls if c[0] == 'text_tf']
+    strip = [c for c in calls if c[0] == 'rect']
+    ok = len(badge) == 1 and badge[0][1] == 'MOD ONLY' and badge[0][6] == 0x3cc8ff and len(strip) == 1
+    if ok:
+        _, _, tx, ty, sx, sy, _ = badge[0]
+        ok = 100 < tx and tx + 48 * sx < 148 and 100 < ty < 127 and strip[0][2] >= 100 and strip[0][4] <= 125
+    check(ok, f'online: chicken {char_id}\'s card says MOD ONLY inside the card ({badge} {strip})')
+tile.set('charsel_char', 6)
+calls.clear()
+call_at(0x16e4868, tile.ptr, tile.ptr)
+check(not [c for c in calls if c[0] == 'text_tf'], 'online: other cards carry no badge')
+glob.set('game_gm', 1.0)
+tile.set('charsel_char', 1001)
+calls.clear()
+call_at(0x16e4868, tile.ptr, tile.ptr)
+check(not [c for c in calls if c[0] == 'text_tf'], 'offline: chicken cards carry no badge')
 
 print('[39] Secondary appearance layers and Android PNG import')
 check(branch_at(0x1306aec) == (True, True, J['creator_draw_layer']) and

@@ -54,6 +54,12 @@ void   YYGML_draw_text_color(float x, float y, const char *text, int top_left, i
 void   YYGML_draw_set_alpha(float a);
 void   YYGML_draw_set_colour(int c);
 void   YYGML_draw_rectangle(float x1, float y1, float x2, float y2, bool outline);
+void   YYGML_draw_text_transformed_color(float x, float y, const char *text, float xscale, float yscale,
+                                         float angle, int c1, int c2, int c3, int c4, float alpha);
+void F_StringWidth(RValue *r, CInstance *s, CInstance *o, int n, RValue *a);
+void F_StringHeight(RValue *r, CInstance *s, CInstance *o, int n, RValue *a);
+void F_DrawGetColor(RValue *r, CInstance *s, CInstance *o, int n, RValue *a);
+void F_DrawGetAlpha(RValue *r, CInstance *s, CInstance *o, int n, RValue *a);
 
 void F_SpriteAdd(RValue *r, CInstance *s, CInstance *o, int n, RValue *a);
 void F_SpriteDelete(RValue *r, CInstance *s, CInstance *o, int n, RValue *a);

@@ -1,5 +1,16 @@
 # Jeff, Black Holing Scyther and Grey — new fighters for the WOTU Coco mod
 
+## v20.1 Chickens online
+
+- The **Chicken Characters** switch now works online, as in the plain Coco mod. When it is on, the
+  chickens are in the online character select too. Every other cheat stays local-only.
+- The Coco code reads this switch only to decide which fighters are listed and unlocked, never
+  during a fight. A match between two phones with the Coco mod plays exactly as before.
+- An opponent without the Coco mod can't load a chicken, and their game can crash. Online, the
+  chickens' cards say **MOD ONLY** to make that clear. Pick a chicken only against players who
+  have the mod.
+- Jeff, Scyther, Grey, the zombies and Emerald Bot stay offline-only: only this build has them.
+
 ## v20 Blood and the enemy zombies' attacks
 
 - Every hit that lands in a local fight now bleeds. Droplets spray away
@@ -215,12 +226,14 @@ python tests/emu_test.py out/libyoyo.so out/gen/jeff.elf out/gen/engine.ld
 * **Cheats work in local fights only.** The Coco build's Cheats menu (Infinite Mana, No Skill
   Cooldown, Chicken Characters, Infinite Money, Everything Unlocked, Infinite XP, Infinite HP &
   One-Tap KO, Absolute Immunity, Infinite Dash & Jump) keeps its switches, but in online / LAN play
-  (`global.game_gm == 2`) all of them are off, and the pause menu has no Cheats button there.
+  (`global.game_gm == 2`) all of them are off except Chicken Characters (see v20.1), and the pause
+  menu has no Cheats button there.
   Back in a local mode, the switches apply again, including ones flipped in the meantime. How:
   the mod keeps the switches in one word (`0x3060000`, bits 0..8) written only by the JNI method
   `nativeSetCheats`; that method now branches to `jeff_cheats_set`, which stores the player's
   choice, and `RunnerJNILib.Process` (once a frame, before the game runs) goes through
-  `jeff_process_hook`, which sets the word to 0 online and to the choice otherwise (`src/hooks.c`).
+  `jeff_process_hook`, which sets the word to the Chicken bit alone online and to the choice
+  otherwise (`src/hooks.c`).
   The patched sites are checked instruction by instruction before patching (`build/elfpatch.py`).
 
 ## Black Holing Scyther (char id 1006, object 686)

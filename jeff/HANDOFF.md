@@ -15,6 +15,16 @@ Scratch root: `S=/tmp/claude-0/-home-user-mod-this-game-claude/51a3ce15-244d-502
 - Run python art/move scripts WITHOUT `-I` (they import sibling modules): `$S/venv/bin/python art/grey/moves.py <out.h>`.
 - Deliverables go in `$S/deliver`. Last shipped: `WOTU_COCO69_Jeff_Scyther_Grey_v10.apk`.
 
+## v20.1 (chickens online) — BUILT
+User: other Coco-mod players use the chickens online and ask why they can't; they only use chickens vs
+players with the mod and tell others it doesn't work for them. Done: `ONLINE_SWITCHES` (bit 2, Chicken
+Characters) passes online in `jeff_frame` / `jeff_cheats_set`; all other bits stay 0 online and
+`local_cheat_enabled` is unchanged. Checked in the Coco blob: bit 2 is read only by the select list
+(0x3043e10, 0x30442d4) and the unlocked/owned getters (0x3043584, 0x30450d0, 0x3045620), never in fight
+code, so two Coco phones stay in sync. Online, chicken cards (ids 1000-1004) draw a MOD ONLY badge
+(`namecards.c`, fitted with string_width/height, draw state restored). Added fighters stay offline-only.
+emu_test 483/483.
+
 ## v20 (blood, enemy-zombie attacks, online guard) — BUILT
 Request: "add blood effects per hit and fix bug where chickens don't appear sometimes nor the other stuff
 appear online in local fights also fix the zombies since they don't have the original attacks that the
@@ -32,7 +42,7 @@ normal zombies have". Clarified: chickens = character select; other stuff = adde
   The zombie sprites are fps-timed: image_speed must be 1 for them (0.23 = quarter speed). New engine vars
   in gen_engine.py: atk atk_hit cd_toxic_dmg audio_voice_cd blend appear dissapear.
 - Online: chickens / added fighters stay OUT of online select (cheat switch + opponents without the mod
-  crash/desync). Declined again; explained. Added safety net: `online_mode()` is also true while an
+  crash/desync). Declined again; explained. (Chickens: changed in v20.1, see above.) Added safety net: `online_mode()` is also true while an
   `o_control_online` (36, not persistent) exists.
 - Tests: emu_test 475/475; `tests/fuzz_zombie.py` (zombies + blood + online flips) seeds 1-6 clean;
   `$S/tools2/fuzz.py ... jeff grey` clean. Build used:
