@@ -3522,6 +3522,7 @@ glob.set('game_gm', 2); glob.set('game_freeze', 0)
 human.set('plr_energy', 10); human.set('plr_maxenergy', 100); human.set('is_dead', 0)
 cpu.set('plr_energy', 10); cpu.set('plr_maxenergy', 100)
 call_at(0x3055e50, 0, 0, 1)                              # Infinite Mana on
+call('jeff_frame')                                       # (the game thread applies the online mode each frame)
 check(cheat_word() == 0, 'online the Coco word still gets no fight switch')
 def ol_frames(n, step=1):
     for _ in range(n):
