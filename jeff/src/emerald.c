@@ -383,7 +383,10 @@ static Bot *slot(CInstance *s, bool create) {
 }
 
 /* the strip to show for a body animation: its OVERDRIVE twin while overdriven */
-static int body(Bot *b, int a) { return (b->od && a >= 0 && a < EM_ANIM_COUNT) ? a + EM_ANIM_COUNT : a; }
+static int body(Bot *b, int a) {
+    if (b->od && a >= 0 && a < EM_ANIM_COUNT && g_espr[a + EM_ANIM_COUNT] >= 0) return a + EM_ANIM_COUNT;
+    return a;                                             /* (a twin that failed to load: the normal strip) */
+}
 static double my_dmg(CInstance *s, Bot *b) {
     double d = pget(s, &g_VAR_plr_dmg);
     if (!(d > 0 && d < 1e6)) d = 64;

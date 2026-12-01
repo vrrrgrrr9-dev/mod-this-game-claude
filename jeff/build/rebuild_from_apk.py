@@ -28,7 +28,7 @@ subprocess.run([sys.executable, '-I', os.path.join(HERE, 'droidpatch.py'), droid
 items = os.path.join(work, 'creator_items.png')
 subprocess.run([sys.executable, '-I', os.path.join(HERE, '..', 'art', 'creator_items.py'), items], check=True)
 subprocess.run([sys.executable, '-I', os.path.join(HERE, '..', 'art', 'emerald_bot.py'), work], check=True)
-bot_sprites = {f'assets/{p.name}': str(p) for pattern in ('emerald_bot_*.png', 'emerald_fx_*.png')
+bot_sprites = {f'assets/{p.name}': str(p) for pattern in ('emerald_bot_*.png', 'emerald_od_*.png', 'emerald_fx_*.png')
                for p in Path(work).glob(pattern)}
 subprocess.run([sys.executable, '-I', os.path.join(HERE, '..', 'art', 'creator_cards.py'), apk, droid, work], check=True)
 cards = {f'assets/{name}': os.path.join(work, name) for name in ('creator_original_moves.png', 'roster_cards.png')}
@@ -45,11 +45,18 @@ for name in z.namelist():
     if name.startswith('assets/cosmic_frog_') and name.endswith('.png'):
         replacements[name] = ''
     # Emerald Bot sheets an older build shipped that the Mk-II doesn't use (strike, idle, shock ...)
-    if name.startswith(('assets/emerald_bot_', 'assets/emerald_fx_')) and name.endswith('.png') \
+    if name.startswith(('assets/emerald_bot_', 'assets/emerald_od_', 'assets/emerald_fx_')) and name.endswith('.png') \
             and name not in replacements:
         replacements[name] = ''
 assert 'classes5.dex' in replacements, 'Pass classes5.dex=<compiled Creator picker dex>. See README.'
 out = os.path.join(work, 'WOTU_COCO69_Jeff_rebuilt.apk')
 subprocess.run([sys.executable, '-I', os.path.join(HERE, 'apkpack.py'), apk, out, keydir,
                 *(f'{name}={path}' for name, path in replacements.items())], check=True)
+# every file Emerald Bot's code loads must be in the APK (a missing strip only shows on a phone)
+import re
+wanted = set(re.findall(r'"(emerald_[a-z0-9_]+\.(?:png|pcm))"', open(os.path.join(work, 'gen', 'emerald_assets.h')).read()))
+shipped = {n[len('assets/'):] for n in zipfile.ZipFile(out).namelist() if n.startswith('assets/emerald_')}
+missing = sorted(wanted - shipped)
+assert not missing, f'the APK lacks files Emerald Bot loads: {missing}'
+print(f'Emerald Bot: all {len(wanted)} files it loads are in the APK')
 print('->', out)

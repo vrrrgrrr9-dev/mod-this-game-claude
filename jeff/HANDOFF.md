@@ -39,6 +39,10 @@ switch, they hadn't seen it).
 - Tests: emu_test [34l]-[34q] (OD start/burst/strips/damage/afterimages/duration/cool-down/CPU, charge, grapple incl.
   miss / hit while holding / untouchable target, support fire, victory, OD skills + FULL ARRAY); fuzz_emerald adds
   running starts, shield double taps, and LEFT_ATTACKING. Preview: replay scenario `emerald3`.
+- PACKAGING CAUGHT BEFORE SHIPPING: the first v23 APK had none of the `emerald_od_*` strips (rebuild_from_apk only
+  globbed bot_/fx_); the emulator's sprite_add always succeeds, so only the APK listing showed it. rebuild_from_apk
+  now ships them and FAILS if any file named in gen/emerald_assets.h is missing from the APK; `body()` falls
+  back to the normal strip if a twin did not load.
 
 ## v22 (Emerald Bot Mk-II "Jade Sentinel") — BUILT
 User: "Now overwhelmgly upgrade green bot". Emerald Bot (roster 1011, object 690 `o_emerald_bot`) rebuilt.
