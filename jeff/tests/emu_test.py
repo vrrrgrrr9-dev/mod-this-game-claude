@@ -2490,6 +2490,16 @@ em_tick()
 check(em_ctrl.get('plr_energy') == 60 and em_ctrl.get('keyp_special') == 1, 'without a full bar: nothing (the press stays for the framework)')
 em_ctrl.set('keyp_special', 0); em_ctrl.set('key_defend', 0)
 em_reset(foe_x=3200)
+em_ctrl.set('plr_energy', 100); em_ctrl.set('key_defend', 1); em_ctrl.set('keyp_special', 1)
+em.arr[('alarm', 3)] = 2
+em_tick(); first = next_id[0]
+check(em.arr.get(('alarm', 3)) == -1, 'the strike cancels an attack still queued')
+em.set('combo_next', 100); call('emerald_alarm3', em.ptr, em.ptr)     # (one that fires anyway)
+for _ in range(230): em_tick()
+check(len([h for h in em_hits(first) if h.get('can_knock') == 1]) == 1 and em_ctrl.get('can_gethurt') == 1 and
+      em_foe_ctrl.get('can_move') == 1, 'a late attack alarm does not cut into the strike: it ends and lets go')
+em_ctrl.set('keyp_special', 0); em_ctrl.set('key_defend', 0)
+em_reset(foe_x=3200)
 em_ctrl.set('plr_energy', 100); em_ctrl.set('key_defend', 1); em_ctrl.set('keyp_special', 1); em_ctrl.set('can_attack', 0)
 em_tick()
 check(em_ctrl.get('plr_energy') == 100, 'while it cannot attack (held by a strike, reloading): no strike')

@@ -487,7 +487,8 @@ static void bot_combo(CInstance *s, int move) {
     Bot *b = slot(s, true);
     iset_b(s, &g_VAR_combo_nextcombo, false);
     if (!parent_ok(s) || online_mode()) { recover(s, 1, -1); return; }
-    if (b->move == MV_SAW || b->move == MV_STOMP || b->move == MV_DIVE) b->move = MV_NONE;   /* the next blow takes over */
+    if (b->move == MV_ULT) return;                        /* (the strike owns the bot; see emerald_alarm3) */
+    if (b->move != MV_NONE) b->move = MV_NONE;            /* the next blow takes over */
     b->dir = facing(s);
     b->act_t = 0;
     switch (move) {
@@ -839,6 +840,7 @@ static bool ult_start(CInstance *s, Bot *b) {
     pset_b(s, &g_VAR_can_gethurt, false);                /* untouchable while it calls the strike */
     iset(s, &g_VAR_combo_next, -1);
     bset_i(s, &g_VAR_alarm, 2, -1);
+    bset_i(s, &g_VAR_alarm, 3, -1);                      /* and any attack still queued */
     b->old_depth = sget(s, &g_VAR_depth); b->depth_saved = 1;
     bset(s, &g_VAR_depth, -15000);                       /* its GUI cutaway over the HUD */
     pose(s, EM_ULT, 0);
@@ -1094,6 +1096,8 @@ void emerald_draw(CInstance *s, CInstance *o) {
 /* alarm[3]: an attack starts (scr_plr_step put the move in combo_next) */
 void emerald_alarm3(CInstance *s, CInstance *o) {
     (void)o;
+    Bot *b = slot(s, true);
+    if (b->move == MV_ULT) return;           /* a press queued just before the strike: dropped, not run mid-way */
     if (parent_ok(s)) pset_b(s, &g_VAR_is_attacking, true);
     bot_combo(s, (int)iget(s, &g_VAR_combo_next));
 }

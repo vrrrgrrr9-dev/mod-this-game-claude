@@ -40,7 +40,8 @@ User: "Now overwhelmgly upgrade green bot". Emerald Bot (roster 1011, object 690
   172 (12x dmg, knock), pillar stays at the blow point; target held each step until the blow (its
   controller can_move/can_attack false, x pinned); caster can_gethurt false, depth -15000. Releases use the
   remembered controller ids (`tgt_ctrl`, `my_ctrl`) - FUZZ CAUGHT: a caster whose parent link broke mid-strike
-  stayed unhurtable.
+  stayed unhurtable; and an attack queued in alarm[3] just before the strike fired mid-way and overwrote it (the
+  opponent stayed held): alarm3 is ignored during the strike and ult_start cancels a queued one.
 - The blob must not have absolute relocations: no static tables of `&g_VAR_*` (create uses state_strip calls).
 - Tests: emu_test [34d]-[34k] (roster, strips, both chains with real alarm timing, crouch/air moves, rail,
   drones, ult incl. CPU / no target / no bar / can't attack / destroyed / link broken, guard, online);
