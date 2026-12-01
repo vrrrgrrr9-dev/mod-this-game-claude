@@ -1,5 +1,30 @@
 # Jeff, Black Holing Scyther and Grey — new fighters for the WOTU Coco mod
 
+## v23 Emerald Bot Mk-III
+
+More Emerald Bot, on top of everything in v22:
+
+- **OVERDRIVE (double-tap shield; the CPU uses it once it is hurt):** it gathers itself and its core
+  goes critical. A burst blows away anyone close. For the next ten seconds:
+  - it glows: every strip has a hot twin with brighter plates, white-hot trim, lit thrusters and a
+    shining rim;
+  - it leaves afterimages and sheds embers;
+  - it hits 30% harder and swings faster;
+  - its skills get stronger: the RAIL CANNON fires a heavier beam that hits seven times, the DRONE
+    SWARM sends four drones that fire twelve bolts, and the special becomes **ORBITAL JUDGMENT: FULL
+    ARRAY**, with three satellites in the cutaway and three pillars closing in on the target.
+  
+  Then it vents steam ("COOLING...") and has to wait eight seconds before it can go again.
+- **Running + A, Rocket Charge:** a shoulder tackle on full thrust. It hits three times and the last
+  hit knocks down.
+- **Running + B, Magnetic Grapple:** a clawed cable shoots out. If it catches someone, it reels them
+  in, lifts them overhead and slams them into the floor. Guarding doesn't stop a grab.
+- **Drone support fire:** its two drones now shoot on their own, now and then, at an opponent in
+  reach (more often in OVERDRIVE).
+- **Victory:** when every opponent is down it raises a fist to the sky while its drones circle above.
+
+The Java side did not change: reuse the v21 `classes5.dex`.
+
 ## v22 Emerald Bot Mk-II "Jade Sentinel"
 
 Emerald Bot is rebuilt from scratch: an emerald war-mech with its own code, art, effects and sounds.

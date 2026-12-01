@@ -2244,16 +2244,16 @@ check(cpu.get('plr_hp') == 1813 and cpu.get('plr_maxhp') == 1850,
       'oversized training HP is replaced by usable match HP and can decrease')
 state.pop('test_room')
 
-print('[34d] Emerald Bot Mk-II: its own fighter (emerald.c)')
+print('[34d] Emerald Bot Mk-III: its own fighter (emerald.c)')
 rv_write(argrv, 1011)
 calls.clear()
 call('jeff_get_char', menu.ptr, menu.ptr, ret, 1, argv)
 em_loaded = {v[0] for v in sprites.values() if str(v[0]).startswith('emerald_')}
-check(menu.get('char_name') == 'Emerald Bot' and menu.get('char_title') == 'Jade Sentinel Mk-II' and
+check(menu.get('char_name') == 'Emerald Bot' and menu.get('char_title') == 'Jade Sentinel Mk-III' and
       menu.get('char_obj') == 690 and sprites.get(int(menu.get('char_face')), ('',))[0] == 'emerald_bot_face.png',
       'roster entry: name, title, object 690 and its own face card')
-check(len(em_loaded) == 44 and sum(1 for v in sounds.values() if str(v).startswith('emerald_')) == 9,
-      f'its 44 strips / effects and 9 sounds loaded ({len(em_loaded)})')
+check(len(em_loaded) == 84 and sum(1 for v in sounds.values() if str(v).startswith('emerald_')) == 12,
+      f'its 31 strips, their 31 OVERDRIVE twins, 21 effects + the face, and 12 sounds loaded ({len(em_loaded)})')
 check(any(c[0] == 'object_set_sprite' and c[1] == 690 for c in calls), 'the select preview is its stand strip')
 glob.set('game_gm', 2.0)
 calls.clear(); call('jeff_get_char', menu.ptr, menu.ptr, ret, 1, argv)
@@ -2285,7 +2285,7 @@ call('emerald_face', em.ptr, em.ptr)
 check(em_name(em_ctrl.get('spr_face')) == 'emerald_bot_face.png', 'its HUD face')
 
 em_foe_ctrl = new_inst(431)
-for k, v in (('plr_team', 2), ('plr_hp', 3000), ('is_dead', 0), ('can_move', 1), ('can_attack', 1)):
+for k, v in (('plr_team', 2), ('plr_hp', 3000), ('is_dead', 0), ('can_move', 1), ('can_attack', 1), ('can_gethurt', 1)):
     em_foe_ctrl.set(k, v)
 em_foe = new_inst(523); em_foe.set('x', 3070); em_foe.set('y', 300); em_foe.set('parent', em_foe_ctrl.id)
 EM_FLOOR = 300.0
@@ -2314,8 +2314,10 @@ def em_tick(press_next=True, draw=True):
     if draw:
         call('emerald_draw', em.ptr, em.ptr)
         call('emerald_gui', em.ptr, em.ptr)
-def em_hits(since=0):
-    return [insts[k] for k in sorted(insts) if k >= since and insts[k].obj == 224]
+def is_support(h): return h.get('sprite_index') == 658 and abs(h.get('image_xscale') - 0.9) < 1e-5
+def em_hits(since=0, support=False):
+    """its hitboxes since an id; the drones' own fire (a smaller bolt, it comes on its own) apart"""
+    return [insts[k] for k in sorted(insts) if k >= since and insts[k].obj == 224 and is_support(insts[k]) == support]
 def em_reset(x=3000, foe_x=3070):
     em.set('x', x); em.set('y', EM_FLOOR); em.set('hspeed', 0); em.set('vspeed', 0); em.set('image_xscale', 1)
     em_ctrl.set('is_onair', 0); em_ctrl.set('is_attacking', 0); em_ctrl.set('is_hurt', 0); em_ctrl.set('is_fallen', 0)
@@ -2382,7 +2384,7 @@ check('emerald_fx_rail_body.png' in {em_name(c[1]) for c in calls if c[0] == 'dr
 em_reset()
 shown, hb, _ = em_chain(60)
 check(len(hb) == 1 and hb[0].get('sprite_index') == 660 and hb[0].get('can_knock') == 1, 'Pulse Slam: a ring of force that knocks down')
-em_reset()
+em_reset(foe_x=3400)                                         # (the drones' own fire needs someone in reach)
 em.set('y', 220); em_ctrl.set('is_onair', 1)
 orb_seen = []; first = next_id[0]
 shown, hb, _ = em_chain(11, frames=60, track=lambda t: orb_seen.append(any(em_name(c[1]) == 'emerald_fx_orb.png' for c in calls if c[0] == 'draw')))
@@ -2528,7 +2530,7 @@ check(em_ctrl.get('plr_energy') == 100 and em_ctrl.get('is_attacking') == 0, 'no
 em_ctrl.set('keyp_special', 0); em_ctrl.set('key_defend', 0)
 
 print('[34k] Emerald Bot: idle, guard, online')
-em_reset()
+em_reset(foe_x=3400)
 calls.clear()
 em_ctrl.set('is_defending', 1)
 for _ in range(3): em_tick()
@@ -2545,6 +2547,164 @@ for _ in range(20): em_tick()
 check(not em_hits(first), 'online (it is offline-only): no blows')
 glob.set('game_gm', 1.0)
 em_ctrl.set('is_attacking', 0)
+print('[34l] Emerald Bot Mk-III: OVERDRIVE')
+def strip_of(k): return em_name(em.get(k))
+C_EMERALD_RGB = 70 | (255 << 8) | (160 << 16)
+def em_fresh():
+    call('emerald_create', em.ptr, em.ptr); em.set('parent', em_ctrl.id); em.set('leavecombo_penaltytime', 8)
+    em_ctrl.set('plr_controller', 1); em_ctrl.set('can_gethurt', 1); em_ctrl.set('can_attack', 1)
+def em_double_tap():
+    for k in (1, 0, 1): em_ctrl.set('key_defend', k); em_tick()
+    em_ctrl.set('key_defend', 0)
+em_fresh()
+em_reset(foe_x=3060)
+n0 = len(buffered_plays); first = next_id[0]; texts = []; ring = False
+calls.clear()
+em_double_tap()
+check(em_ctrl.get('is_attacking') == 1 and em_ctrl.get('can_gethurt') == 0 and strip_of('sprite_index') == 'emerald_bot_od.png',
+      'double-tap shield: the power-up starts (untouchable)')
+for t in range(40):
+    calls.clear(); em_tick()
+    ring |= any(em_name(c[1]) == 'emerald_fx_odring.png' for c in calls if c[0] == 'draw')
+    texts += [c[1] for c in calls if c[0] == 'text_color']
+    if em_ctrl.get('is_attacking') == 0: break
+burst = em_hits(first)
+check(len(burst) == 2 and all(h.get('can_knock') == 1 for h in burst) and {h.get('hforce') > 0 for h in burst} == {True, False},
+      'the core goes critical: a burst that blows away anyone close, on both sides')
+check(ring and 'emerald_overdrive.pcm' in buffered_plays[n0:] and 'OVERDRIVE!' in texts, 'its ring, its sound, "OVERDRIVE!"')
+check(em_ctrl.get('can_gethurt') == 1 and strip_of('spr_stand') == 'emerald_od_stand.png' and
+      strip_of('spr_walk') == 'emerald_od_walk.png' and strip_of('spr_hurt') == 'emerald_od_hurt.png',
+      'then OVERDRIVE: every state strip is the glowing twin; hurtable again')
+em_reset(foe_x=3060)
+shown, hb, _ = em_chain(1, press=False)
+check(hb and abs(hb[0].get('stats_dmg') - 64 * 1.3 * 0.9) < 0.01 and 'emerald_od_a1.png' in shown,
+      f'+30% damage, the blows in the glowing strips ({hb[0].get("stats_dmg") if hb else None})')
+ghosts = [c for c in calls if c[0] == 'draw' and str(em_name(c[1])).startswith('emerald_od_') and c[3] == 1 and c[10] == C_EMERALD_RGB]
+check(ghosts and any(em_name(c[1]) == 'emerald_fx_ember.png' for c in calls if c[0] == 'draw'), f'afterimages ({len(ghosts)}) and embers')
+ticks = 0
+while strip_of('spr_stand') != 'emerald_bot_stand.png' and ticks < 700:
+    em_tick(draw=False); ticks += 1
+check(500 < ticks < 620, f'it lasts ten seconds ({ticks} more frames here)')
+calls.clear(); em_tick()
+check(any(em_name(c[1]) == 'emerald_fx_steam.png' for c in calls if c[0] == 'draw') and 'emerald_vent.pcm' in buffered_plays[-6:]
+      and any(c == ('text_color', 'COOLING...') for c in calls), 'then it vents steam: "COOLING..."')
+em_double_tap()
+check(em_ctrl.get('is_attacking') == 0 and strip_of('spr_stand') == 'emerald_bot_stand.png', 'cooling down: a double tap does nothing')
+for _ in range(480): em_tick(draw=False)
+em_double_tap()
+check(strip_of('sprite_index') == 'emerald_bot_od.png', 'cooled down: it can go again')
+for _ in range(40): em_tick(draw=False)
+em_fresh(); em_reset(foe_x=3060)
+em_ctrl.set('plr_controller', 2); em_ctrl.set('plr_hp', 1500); em_ctrl.set('plr_maxhp', 3400)
+for _ in range(100):
+    em_tick(draw=False)
+    if strip_of('sprite_index') == 'emerald_bot_od.png': break
+check(strip_of('sprite_index') == 'emerald_bot_od.png', 'the CPU goes OVERDRIVE once it is hurt')
+for _ in range(40): em_tick(draw=False)
+em_ctrl.set('plr_hp', 3400)
+
+print('[34m] Mk-III: Rocket Charge (running + A)')
+em_fresh(); em_reset(foe_x=3100)
+em.set('hspeed', 6.0)                                         # running
+x0 = em.get('x')
+shown, hb, t_hits = em_chain(1)
+check('emerald_bot_dash.png' in shown and 'emerald_bot_a1.png' not in shown, 'running + A: the shoulder tackle, not the jab')
+check(len(hb) == 3 and hb[-1].get('can_knock') == 1 and all(h.get('can_knock') != 1 for h in hb[:2]), f'three hits, the last knocks down ({len(hb)})')
+check(em.get('x') - x0 > 100, f'it charges in on its thrusters ({em.get("x") - x0:.0f} px)')
+
+print('[34n] Mk-III: Magnetic Grapple (running + B)')
+em_reset(foe_x=3110)
+em.set('hspeed', 6.0)
+held_seen, lifted = [], []
+def track_grab(t):
+    held_seen.append(em_foe_ctrl.get('can_move') == 0); lifted.append(em_foe.get('y'))
+shown, hb, _ = em_chain(50, track=track_grab)
+check('emerald_bot_grab.png' in shown and 'emerald_bot_b1.png' not in shown, 'running + B: the grapple, not the blade')
+check(any(held_seen), 'the claw catches the opponent and holds them')
+check(min(lifted) < 300 - 50, f'lifted overhead (top y {min(lifted):.0f})')
+slam = [h for h in hb if h.get('can_knock') == 1]
+check(len(slam) == 1 and slam[0].get('can_defend') == 0 and abs(slam[0].get('stats_dmg') - 64 * 2.4) < 0.01,
+      'and slammed down: a knockdown no guard stops (2.4x)')
+check(em_foe_ctrl.get('can_move') == 1 and em_foe_ctrl.get('can_attack') == 1, 'then let go')
+check({'emerald_fx_claw.png', 'emerald_fx_cable.png'} <= {em_name(c[1]) for c in calls if c[0] == 'draw'}, 'the claw on its cable drawn')
+em_foe.set('y', 300)
+em_reset(foe_x=3400); em.set('hspeed', 6.0)
+shown, hb, _ = em_chain(50)
+check(not hb and em_foe_ctrl.get('can_move') == 1 and em_ctrl.get('is_attacking') == 0, 'nobody in reach: the claw comes back empty')
+em_reset(foe_x=3110); em.set('hspeed', 6.0)
+em.set('combo_next', 50); call('emerald_alarm3', em.ptr, em.ptr)
+for _ in range(16): em_tick()
+caught = em_foe_ctrl.get('can_move') == 0
+em_ctrl.set('is_hurt', 1); em_tick(); em_ctrl.set('is_hurt', 0)
+check(caught and em_foe_ctrl.get('can_move') == 1, 'hit while it holds them: they are let go')
+for _ in range(100):
+    em_tick()
+    if em_ctrl.get('is_attacking') == 0: break
+em_foe_ctrl.set('can_gethurt', 0)
+em_reset(foe_x=3110); em.set('hspeed', 6.0)
+shown, hb, _ = em_chain(50)
+check(not hb and em_foe_ctrl.get('can_move') == 1, 'someone who cannot be hurt cannot be caught')
+em_foe_ctrl.set('can_gethurt', 1); em_foe.set('y', 300)
+
+print('[34o] Mk-III: the drones shoot on their own')
+em_reset(foe_x=3150); first = next_id[0]
+for _ in range(160): em_tick(draw=False)
+bolts = em_hits(first, support=True)
+check(len(bolts) >= 1 and all(abs(h.get('x') - 3150) < 20 for h in bolts) and all(abs(h.get('stats_dmg') - 64 * 0.2) < 0.01 for h in bolts),
+      f'idle, an opponent in reach: a drone fires at them, a light shot ({len(bolts)})')
+em_reset(foe_x=3400)
+for _ in range(60): em_tick(draw=False)
+first = next_id[0]
+for _ in range(160): em_tick(draw=False)
+check(not em_hits(first, support=True), 'nobody in reach: they hold fire')
+
+print('[34p] Mk-III: the victory')
+others = {k: v for k, v in insts.items() if v.obj in CHARACTER_OBJS and v not in (em, em_foe)}
+for k in others: del insts[k]
+em_reset(foe_x=3400)
+em_foe_ctrl.set('is_dead', 1)
+calls.clear()
+for _ in range(80): em_tick()
+check(strip_of('sprite_index') == 'emerald_bot_win.png', 'every opponent down: a fist to the sky')
+check(any(c[0] == 'draw' and em_name(c[1]) == 'emerald_fx_drone.png' and c[7] < 300 - 85 for c in calls[-60:]), 'its drones circle high above it')
+em_foe_ctrl.set('is_dead', 0); em_tick(draw=False)
+check(em.get('image_speed') > 0, 'a new round: it lets the pose go')
+insts.update(others)
+
+print('[34q] Mk-III: OVERDRIVE skills')
+em_fresh(); em_reset(foe_x=3300)
+em_double_tap()
+for _ in range(32): em_tick(draw=False)
+check(strip_of('spr_stand') == 'emerald_od_stand.png', '(overdriven)')
+em_reset(foe_x=3300)
+shown, hb, _ = em_chain(100, frames=130)
+check(len(hb) == 7 and hb[-1].get('can_knock') == 1 and abs(hb[-1].get('hforce') - 9) < 1e-6, f'RAIL CANNON: seven hits, a harder last one ({len(hb)})')
+em_reset(foe_x=3150)
+drone_xy, seen_calls = [], [0]
+shown, hb, _ = em_chain(110, frames=130, track=track_drones)
+bolts = [h for h in hb if h.get('sprite_index') == 658]
+check(len(bolts) == 12 and max(len(d) for d in drone_xy) == 4, f'DRONE SWARM: four drones, twelve bolts ({len(bolts)})')
+em_reset(foe_x=3200)
+em_ctrl.set('plr_energy', 100); em_ctrl.set('key_defend', 1); em_ctrl.set('keyp_special', 1)
+first = next_id[0]
+em_tick()
+em_ctrl.set('key_defend', 0); em_ctrl.set('keyp_special', 0)
+sats, side_pillars = 0, 0
+for t in range(1, 230):
+    calls.clear(); em_tick()
+    if t == 70: sats = sum(1 for c in calls if c[0] == 'draw' and em_name(c[1]) == 'emerald_fx_sat.png')
+    if t == 120: side_pillars = len({round(c[6]) for c in calls if c[0] == 'draw' and em_name(c[1]) == 'emerald_fx_pillar.png'})
+    if em_ctrl.get('is_attacking') == 0 and t > 10: break
+ult = em_hits(first)
+center = [h for h in ult if h.get('can_knock') != 1 and abs(h.get('x') - 3200) < 1]
+side = [h for h in ult if h.get('can_knock') != 1 and abs(h.get('x') - 3200) >= 1]
+blow = [h for h in ult if h.get('can_knock') == 1]
+check(sats == 3 and side_pillars == 3, f'ORBITAL JUDGMENT: FULL ARRAY - three satellites, three pillars ({sats}, {side_pillars})')
+check(len(center) == 10 and len(side) >= 8, f'ten burning hits on the target, the side pillars burn around it ({len(center)}, {len(side)})')
+check(len(blow) == 1 and abs(blow[0].get('stats_dmg') - 64 * 1.3 * 14) < 0.01, 'and the blow (14x, overdriven)')
+check(em_foe_ctrl.get('can_move') == 1 and em_ctrl.get('can_gethurt') == 1, 'everyone let go')
+check(no_bad_draws(), 'no invalid sprite draws')
+em_fresh(); em_reset()
 state.pop('cam')
 
 rv_write(argrv, 1010)

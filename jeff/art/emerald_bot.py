@@ -1,7 +1,8 @@
 """Emerald Bot Mk-II "Jade Sentinel": render every sprite strip, effect, sound and the portrait.
 
 usage: emerald_bot.py <out dir>
-Writes emerald_bot_<animation>.png (112 x 96 frames, feet at 56, 88), emerald_fx_<effect>.png,
+Writes emerald_bot_<animation>.png (112 x 96 frames, feet at 56, 88), the same strips in OVERDRIVE
+(emerald_od_<animation>.png), emerald_fx_<effect>.png,
 emerald_<sound>.ogg and emerald_bot_face.png (the 48 x 77 HUD face, also the roster card's art).
 The list the code loads is art/emerald/manifest.py (-> gen/emerald_assets.h).
 """
@@ -18,9 +19,12 @@ def strips(out):
     for name, (n, keys, loop) in ANIMS.items():
         poses = mech.animate(keys, n, loop)
         sheet = Image.new('RGBA', (mech.W * n, mech.H), (0, 0, 0, 0))
+        hot = Image.new('RGBA', (mech.W * n, mech.H), (0, 0, 0, 0))      # the same strip in OVERDRIVE
         for k, p in enumerate(poses):
             sheet.alpha_composite(mech.render(p)[0], (mech.W * k, 0))
+            hot.alpha_composite(mech.render_overdrive(p)[0], (mech.W * k, 0))
         sheet.save(os.path.join(out, f'emerald_bot_{name}.png'))
+        hot.save(os.path.join(out, f'emerald_od_{name}.png'))
     for name in fx.FX:
         fx.strip(name).save(os.path.join(out, f'emerald_fx_{name}.png'))
 
@@ -60,4 +64,4 @@ if __name__ == '__main__':
     strips(out)
     portrait(out)
     emerald_sfx.build(out)
-    print('emerald bot mk-ii: sprites, effects, portrait and sounds in', out)
+    print('emerald bot mk-iii: sprites (+ overdrive), effects, portrait and sounds in', out)

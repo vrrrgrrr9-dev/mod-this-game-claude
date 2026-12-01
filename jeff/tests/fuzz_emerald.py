@@ -1,7 +1,8 @@
-"""Emerald Bot Mk-II fuzz under the emulator: four bots (two teams, CPU and human) throwing every move, both skills
-and ORBITAL JUDGMENT at random, with hurts, knockdowns, air flips, broken controller links, bad damage values,
+"""Emerald Bot Mk-III fuzz under the emulator: four bots (two teams, CPU and human) throwing every move (running
+ones too), both skills, OVERDRIVE (shield double taps) and ORBITAL JUDGMENT at random, with hurts, knockdowns, air flips, broken controller links, bad damage values,
 online flips, room changes, destroy + re-create mid-move, and accepted hits (blood, impact frames) every frame.
-Flags invalid memory, runaways, invalid sprite draws, a blend mode left additive, an opponent left held.
+Flags invalid memory, runaways, invalid sprite draws, a blend mode left additive, an opponent left held,
+anyone left unhurtable or stuck mid-attack.
 usage: fuzz_emerald.py <libyoyo.so> <jeff.elf> <engine.ld> <frames> <seed>"""
 import sys, random, struct, os
 SO, ELF, LD, FRAMES, SEED = sys.argv[1:6]
@@ -54,7 +55,7 @@ HOOKS[BASE + J['subtract_rvalue']] = stock_subtract
 hp_slot, dmg_slot, ref = alloc(16), alloc(16), alloc(16)
 hit_args = alloc(16); rv_write(hit_args, 0)
 STARTS = [1, 2, 3, 4, 50, 51, 52, 53, 10, 60, 11, 61, 100, 110, 7, 999, -1, 0]
-created0 = next_id[0]; ults = 0; blows = 0
+created0 = next_id[0]; ults = 0; blows = 0; holds = 0
 def motion(ch, ctrl):
     x, y = ch.get('x'), ch.get('y')
     hs, vs = ch.get('hspeed') or 0, ch.get('vspeed') or 0
@@ -102,12 +103,18 @@ for f in range(int(FRAMES)):
                 ch.arr[('alarm', 2)] = -1
                 if rng.random() < 0.6: ch.set('combo_nextcombo', 1)
                 call2('emerald_alarm2', ch.ptr, ch.ptr)
+        if rng.random() < 0.01:                                             # a shield double tap (OVERDRIVE)
+            F['taps'] = [1, 0, 1, 0]
+        if F.get('taps'): ctrl.set('key_defend', F['taps'].pop(0))
         if ctrl.get('is_attacking') == 0 and rng.random() < 0.05:
+            if rng.random() < 0.35: ch.set('hspeed', rng.choice([-7.0, 7.0]))   # running: Rocket Charge / Grapple
             ch.set('combo_next', rng.choice(STARTS)); call2('emerald_alarm3', ch.ptr, ch.ptr)
         before = next_id[0]
         call2('emerald_step', ch.ptr, ch.ptr)
         if ctrl.get('can_gethurt') == 0: ults += 1
-        ctrl.set('keyp_special', 0); ctrl.set('key_defend', 0)
+        if ctrl.get('can_move') == 0: holds += 1
+        ctrl.set('keyp_special', 0)
+        if not F.get('taps'): ctrl.set('key_defend', 0)
         blows += len([i for k, i in insts.items() if k >= before and i.obj == 224 and i.get('can_knock') == 1])
         motion(ch, ctrl)
         calls.clear()
@@ -139,6 +146,8 @@ for _ in range(260):
 held = [(F['ctrl'].id, 'can_move' if F['ctrl'].get('can_move') == 0 else 'can_gethurt') for F in fighters
         if F['ctrl'].get('can_move') == 0 or F['ctrl'].get('can_gethurt') == 0]
 if held: bad.append(('LEFT_HELD_OR_UNHURTABLE', held))
-print('frames', FRAMES, 'ult frames', ults, 'knockdown hitboxes', blows, 'problems', len(bad))
+stuck = [F['ctrl'].id for F in fighters if F['ctrl'].get('is_attacking') == 1]
+if stuck: bad.append(('LEFT_ATTACKING', stuck))
+print('frames', FRAMES, 'untouchable frames', ults, 'held frames', holds, 'knockdown hitboxes', blows, 'problems', len(bad))
 for b in bad[:20]: print('  ', b)
 sys.exit(1 if bad else 0)

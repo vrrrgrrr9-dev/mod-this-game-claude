@@ -213,6 +213,59 @@ def glow(img, k, n):                 # soft round glow, white (tinted and blende
             if r < 1: img.putpixel((x, y), (255, 255, 255, int(255 * (1 - r) ** 2)))
 
 
+def claw(img, k, n):                 # the magnetic grapple's head: a hub and three gold prongs (frame 1: shut)
+    d = ImageDraw.Draw(img); w, h = img.size; cx, cy = 5, h // 2
+    spread = 4 if k == 0 else 1.5
+    for s in (-1, 0, 1):
+        tip = (cx + 10, cy + s * spread)
+        mid = (cx + 6, cy + s * (spread + 1.5))
+        d.line([(cx + 2, cy + s * 1.5), mid, tip], fill=rgba(GOLD), width=2)
+        d.point(tip, fill=rgba((255, 246, 200)))
+    d.ellipse((cx - 4, cy - 4, cx + 3, cy + 3), fill=(36, 46, 56, 255), outline=(7, 18, 15, 255))
+    ellipse(d, cx, cy, 1.5, 1.5, rgba(E2 if k == 0 else E3))
+
+
+def cable(img, k, n):                # the grapple's cable: a steel line with an energy core (tiles left-right)
+    d = ImageDraw.Draw(img); w, h = img.size; cy = h // 2
+    d.line([(0, cy - 1), (w - 1, cy - 1)], fill=(62, 78, 92, 255)); d.line([(0, cy + 1), (w - 1, cy + 1)], fill=(36, 46, 56, 255))
+    d.line([(0, cy), (w - 1, cy)], fill=rgba(E2))
+    d.point((k % w, cy), fill=rgba(E3))
+
+
+def steam(img, k, n):                # a vent's puff of steam, rising and thinning
+    d = ImageDraw.Draw(img); w, h = img.size
+    u = k / (n - 1)
+    rnd = random.Random(4)
+    for i in range(6):
+        ox, oy = rnd.uniform(-4, 4), rnd.uniform(-2, 2)
+        r = 2.5 + 6 * u * rnd.uniform(0.7, 1.1)
+        cx, cy = w / 2 + ox * (1 + u), h - 5 + oy - 12 * u
+        ellipse(d, cx, cy, r, r, (226, 238, 234, int(200 * (1 - u) ** 1.3)))
+
+
+def odring(img, k, n):               # OVERDRIVE: a flash, then a double ring racing out, lightning between
+    d = ImageDraw.Draw(img); w, h = img.size; cx, cy = w // 2, h // 2
+    u = k / (n - 1)
+    if k < 2: ellipse(d, cx, cy, 18 - 6 * k, 18 - 6 * k, rgba(E3, 230))
+    r = 10 + (w / 2 - 8) * u
+    ellipse(d, cx, cy, r, r * 0.85, rgba(E2, 255 * (1 - u)), width=3)
+    ellipse(d, cx, cy, r * 0.72, r * 0.72 * 0.85, rgba(E1, 220 * (1 - u)), width=2)
+    rnd = random.Random(31 + k)
+    for i in range(9):
+        a = rnd.uniform(0, math.tau); x, y = cx + math.cos(a) * r * 0.25, cy + math.sin(a) * r * 0.2
+        for j in range(6):
+            t = (j + 1) / 6
+            nx = cx + math.cos(a) * r * (0.25 + 0.7 * t) + rnd.uniform(-4, 4)
+            ny = cy + math.sin(a) * r * 0.85 * (0.25 + 0.7 * t) + rnd.uniform(-4, 4)
+            d.line([(x, y), (nx, ny)], fill=rgba(E3, 240 * (1 - u)), width=1); x, y = nx, ny
+
+
+def ember(img, k, n):                # a rising emerald ember (overdrive)
+    d = ImageDraw.Draw(img); w, h = img.size; cx, cy = w // 2, h // 2
+    s = [1.6, 1.2, 0.8, 0.5][k % 4]
+    ellipse(d, cx, cy, s + 1, s + 1, rgba(E1, 160)); ellipse(d, cx, cy, s, s, rgba(E3))
+
+
 FX = {
     'rail_body': (32, 24, 4, 0, 12, rail_body),
     'rail_head': (48, 48, 6, 24, 24, rail_head),
@@ -230,6 +283,11 @@ FX = {
     'reticle': (48, 48, 4, 24, 24, reticle),
     'orb': (16, 16, 4, 8, 8, orb),
     'glow': (32, 32, 1, 16, 16, glow),
+    'claw': (16, 16, 2, 5, 8, claw),
+    'cable': (8, 6, 4, 0, 3, cable),
+    'steam': (24, 24, 6, 12, 19, steam),
+    'odring': (128, 128, 8, 64, 64, odring),
+    'ember': (8, 8, 4, 4, 4, ember),
 }
 
 

@@ -710,6 +710,33 @@ elif SCEN.startswith('emerald'):         # Emerald Bot Mk-II: every move, both s
         react.update(kind=None, t=0, push=0.0); sc.set('is_hurt', 0); sc.set('is_fallen', 0)
         sb.set('sprite_index', sb.get('spr_stand')); sb.set('hspeed', 0); sb.set('vspeed', 0); seen[0] = next_id[0]
     def jump(): eb.set('y', 228); eb.set('vspeed', -2); ec.set('is_onair', 1)
+    if SCEN == 'emerald3':                                           # Mk-III: only what is new
+        def run_start(): eb.set('hspeed', 7.0)                       # (running)
+        def tap_shield():
+            for k in (1, 0, 1): ec.set('key_defend', k); both(False)
+            ec.set('key_defend', 0)
+        place(250, 330); marks['DRONES FIRE ON THEIR OWN'] = len(frames)
+        for _ in range(150): both(False)
+        place(170, 330); erun('RUN + A: ROCKET CHARGE', 1, press=False, setup=run_start, tail=24)
+        place(180, 300); erun('RUN + B: MAGNETIC GRAPPLE', 50, press=False, setup=run_start, tail=30)
+        place(250, 330); marks['OVERDRIVE (double-tap shield)'] = len(frames)
+        tap_shield()
+        for _ in range(50): both(False)
+        place(250, 330); erun('OVERDRIVE: ATTACK A', 1)
+        place(160, 430); erun('OVERDRIVE: RAIL CANNON', 100, press=False, tail=16)
+        place(200, 440); erun('OVERDRIVE: DRONE SWARM', 110, press=False, tail=10)
+        place(250, 400); marks['ORBITAL JUDGMENT: FULL ARRAY'] = len(frames)
+        ec.set('plr_energy', 100); ec.set('key_defend', 1); ec.set('keyp_special', 1)
+        both(False, True)
+        ec.set('key_defend', 0); ec.set('keyp_special', 0)
+        for _ in range(215): both(False, True)
+        marks['VICTORY'] = len(frames)
+        sc.set('is_dead', 1); ectrl.set('is_dead', 1)
+        place(300, 520); sc.set('is_fallen', 1); react.update(kind='down', t=999); sb.set('sprite_index', sb.get('spr_fallen'))
+        for _ in range(90): both(False)
+        print('marks', marks)
+        for i, im in enumerate(frames): im.save(os.path.join(OUT, f'f{i:04d}.png'))
+        print('frames', len(frames)); sys.exit(0)
     marks['idle'] = 0
     for _ in range(40): both(False)                                  # idle: the drones orbit, the core breathes
     marks['guard'] = len(frames)

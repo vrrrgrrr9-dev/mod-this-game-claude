@@ -282,6 +282,47 @@ def render(pose):
     return img, (muzzle[0] + OX, muzzle[1] + OY)
 
 
+OVERDRIVE = dict(                    # the Mk-III's overdrive palette: brighter plates, white-hot trim, blazing glow
+    J=[(16, 70, 48), (30, 124, 82), (46, 190, 118), (110, 250, 170), (214, 255, 232)],
+    S=[(16, 20, 26), (30, 38, 48), (54, 68, 84), (100, 120, 138)],
+    G=[(210, 160, 50), (255, 226, 120), (255, 252, 226)],
+    E=[(120, 255, 190), (210, 255, 236), (255, 255, 255)])
+
+
+def render_overdrive(pose):
+    """the same pose in OVERDRIVE: hot palette, thrusters lit, eye and core flared, an emissive rim"""
+    global J, S, G, E
+    keep = (J, S, G, E)
+    J, S, G, E = OVERDRIVE['J'], OVERDRIVE['S'], OVERDRIVE['G'], OVERDRIVE['E']
+    try:
+        p = dict(DEFAULT); p.update(pose)
+        p['thrust'] = max(p['thrust'], 0.35); p['eye'] = max(p['eye'], 1.6); p['core'] = max(p['core'], 1.6)
+        img, muzzle = render(p)
+    finally:
+        J, S, G, E = keep
+    return emissive_rim(img), muzzle
+
+
+def emissive_rim(img, col=(90, 255, 170), inner=200, outer=80):
+    """two rings of light just outside the ink outline"""
+    from PIL import ImageChops
+    a = img.getchannel('A').point(lambda v: 255 if v > 0 else 0)
+
+    def grow(m):
+        g = m.copy()
+        for dx, dy in ((1, 0), (-1, 0), (0, 1), (0, -1)):
+            g = ImageChops.lighter(g, m.transform(m.size, Image.AFFINE, (1, 0, -dx, 0, 1, -dy)))
+        return g
+    g1 = grow(a); g2 = grow(g1)
+    out = Image.new('RGBA', img.size, (0, 0, 0, 0))
+    for ring, alpha in ((ImageChops.subtract(g2, g1), outer), (ImageChops.subtract(g1, a), inner)):
+        layer = Image.new('RGBA', img.size, col + (0,))
+        layer.putalpha(ring.point(lambda v, al=alpha: al if v else 0))
+        out.alpha_composite(layer)
+    out.alpha_composite(img)
+    return out
+
+
 def ease(t):
     return t * t * (3 - 2 * t)
 

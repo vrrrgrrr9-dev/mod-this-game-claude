@@ -92,4 +92,27 @@ ANIMS = {
     'ult': (8, [(0, P()), (0.35, P(fu=176, fe=0, bu=-30, be=60, torso=-6, head=-18, eye=2.0, core=1.6, thrust=0.4)),
                 (0.7, P(fu=178, fe=0, bu=-34, be=56, torso=-8, head=-20, eye=2.0, core=1.9, thrust=0.7)),
                 (1, P(fu=176, fe=0, bu=-30, be=60, torso=-6, head=-18, eye=2.0, core=1.6, thrust=0.4))], True),
+    # --- Mk-III ------------------------------------------------------------------------------------------
+    # Rocket Charge (run + A): a shoulder tackle on full thrust
+    'dash': (8, [(0, P(CROUCH, torso=20, fu=-30, fe=110, bu=-40, be=100, thrust=0.5)),
+                 (0.25, P(torso=40, head=-22, ft=44, fk=70, bt=-44, bk=34, fu=12, fe=118, bu=-70, be=50, thrust=1.0, eye=2.0, core=1.5)),
+                 (0.6, P(torso=38, head=-20, ft=40, fk=60, bt=-40, bk=30, fu=30, fe=96, bu=-70, be=50, thrust=1.0, eye=2.0, core=1.6)),
+                 (0.85, P(torso=22, head=-10, ft=26, fk=30, bt=-26, bk=24, fu=30, fe=80, thrust=0.4)),
+                 (1, P())], False),
+    # Magnetic Grapple (run + B): the claw flies out, reels them in, up overhead, and down
+    'grab': (12, [(0, P()), (0.12, P(fu=-25, fe=70, torso=0, bu=-20, be=80)),
+                  (0.25, P(fu=86, fe=0, torso=14, ft=26, bt=-24, eye=1.8)),
+                  (0.4, P(fu=88, fe=0, torso=12, ft=26, bt=-24, eye=1.8)),
+                  (0.52, P(fu=40, fe=80, torso=-6, head=-8, ft=10, bt=-16, core=1.4)),
+                  (0.7, P(fu=170, fe=10, bu=165, be=18, torso=-10, head=-16, core=1.7, eye=2.0, thrust=0.4)),
+                  (0.85, P(CLEGS, fu=60, fe=20, bu=55, be=26, torso=34, head=8, eye=2.0, core=1.8)),
+                  (1, P(CLEGS, fu=58, fe=24, bu=52, be=30, torso=30))], False),
+    # the victory: a fist to the sky, the core blazing
+    'win': (10, [(0, P()), (0.35, P(fu=150, fe=40, bu=-20, be=70, torso=-4, head=-12, core=1.8, eye=2.0, thrust=0.3)),
+                 (0.7, P(fu=162, fe=26, bu=-24, be=66, torso=-6, head=-14, core=2.0, eye=2.0, thrust=0.5)),
+                 (1, P(fu=160, fe=30, bu=-22, be=68, torso=-5, head=-13, core=1.9, eye=2.0, thrust=0.4))], False),
+    # OVERDRIVE: gathers itself, then throws its arms open as the core goes critical
+    'od': (10, [(0, P()), (0.3, P(CROUCH, fu=-40, fe=110, bu=-50, be=110, core=1.6, eye=1.4, head=6)),
+                (0.6, P(fu=70, fe=10, bu=-70, be=20, torso=-12, head=-18, core=2.0, eye=2.0, thrust=1.0, ft=20, bt=-22)),
+                (1, P(core=1.7, eye=1.8, thrust=0.5))], False),
 }

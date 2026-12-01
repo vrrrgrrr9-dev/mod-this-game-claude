@@ -230,8 +230,8 @@ RValue *jeff_get_char(CInstance *s, CInstance *o, RValue *ret, int argc, RValue 
         return ret;
     }
     if (s && !online_mode() && id == EMERALD_BOT_CHAR_ID) {
-        put_char(s, "Emerald Bot", "Jade Sentinel Mk-II", OBJ_EMERALD_BOT, emerald_bot_face(s),
-                 3400, 64, 14, 97, 93);
+        put_char(s, "Emerald Bot", "Jade Sentinel Mk-III", OBJ_EMERALD_BOT, emerald_bot_face(s),
+                 3400, 64, 14, 99, 97);
         if (ret) { rv_free(ret); *ret = rv_undef(); }
         return ret;
     }

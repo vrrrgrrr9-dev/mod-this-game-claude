@@ -82,8 +82,43 @@ def orbital(dur=2.6):
     return np.tanh((rise + boom) * 1.2) * 0.95
 
 
+def overdrive(dur=1.5):
+    """the Mk-III's OVERDRIVE: a turbine spooling up through crackling arcs, then the core going critical"""
+    n = int(SR * dur); t = np.arange(n) / SR
+    up = 0.7
+    f = 90 + 1700 * np.minimum(1, t / up) ** 2.2
+    spool = (tone(f, n) * 0.3 + np.sign(tone(f * 0.5, n)) * 0.12) * np.minimum(1, t / 0.05) * (t < up + 0.05)
+    crackle = np.zeros(n)
+    for _ in range(26):
+        p = int(rng.uniform(0, up * SR)); m = int(rng.uniform(60, 400))
+        crackle[p:p + m] += rng.standard_normal(m) * env(m, 0.0002, 0.003) * rng.uniform(0.4, 1.2)
+    hit = int(up * SR); m = n - hit; tt = np.arange(m) / SR
+    boom = np.zeros(n)
+    boom[hit:] = (lowpass(rng.standard_normal(m), 260) * np.exp(-tt / 0.5) * 5
+                  + np.sin(2 * np.pi * (60 - 25 * tt / (m / SR)) * tt) * np.exp(-tt / 0.6) * 1.1
+                  + tone(880 + 0 * tt, m) * np.exp(-tt / 0.35) * 0.25 + bandnoise(m, 2000, 9000) * np.exp(-tt / 0.3) * 0.6)
+    return np.tanh((spool + crackle + boom) * 1.2) * 0.95
+
+
+def claw(dur=0.35):
+    """the grapple: a fast magnetic thwip, then the clamp"""
+    n = int(SR * dur); t = np.arange(n) / SR
+    thwip = tone(3000 * np.exp(-t * 16) + 250, n) * env(n, 0.0005, 0.08) * 0.6
+    c0 = int(0.16 * SR); m = n - c0
+    clank = np.zeros(n)
+    clank[c0:] = (tone(1430, m) * 0.5 + tone(2210, m) * 0.35 + tone(3170, m) * 0.2) * np.exp(-np.arange(m) / SR / 0.05)
+    return np.tanh((thwip + clank) * 1.3) * 0.8
+
+
+def vent(dur=0.7):
+    """the overdrive cooling off: a hiss of steam"""
+    n = int(SR * dur)
+    return bandnoise(n, 2500, 9000) * env(n, 0.03, dur * 0.55) * 0.9
+
+
 SOUNDS = {'servo': servo, 'thrust': thrust, 'railcharge': rail_charge, 'railfire': rail_fire, 'blade': blade,
-          'pew': pew, 'emp': emp, 'lock': lock, 'orbital': orbital}
+          'pew': pew, 'emp': emp, 'lock': lock, 'orbital': orbital,
+          'overdrive': overdrive, 'claw': claw, 'vent': vent}
 
 
 def build(out):

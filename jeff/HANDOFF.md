@@ -15,6 +15,31 @@ Scratch root: `S=/tmp/claude-0/-home-user-mod-this-game-claude/51a3ce15-244d-502
 - Run python art/move scripts WITHOUT `-I` (they import sibling modules): `$S/venv/bin/python art/grey/moves.py <out.h>`.
 - Deliverables go in `$S/deliver`. Last shipped: `WOTU_COCO69_Jeff_Scyther_Grey_v10.apk`.
 
+## v23 (Emerald Bot Mk-III) — BUILT
+User: "upgrade emerald bot more" (after asking for an impact-frames toggle: it is already the Cheats panel's last
+switch, they hadn't seen it).
+- Art: `mech.render_overdrive` (palette swap OVERDRIVE J/S/G/E, thrust >= .35, eye/core flared, `emissive_rim` = two
+  light rings outside the ink) -> `emerald_od_<anim>.png` for every strip; new strips dash, grab, win, od; new fx claw,
+  cable, steam, odring, ember; new sounds overdrive, claw, vent. Manifest: EMO_x = EM_x + EM_ANIM_COUNT (31); OD strips
+  share the normal strips' fist/core points.
+- Code (`emerald.c`): `body(b, a)` picks the twin while `od`; `state_strips` re-points spr_* on the switch and
+  `od_switch` swaps the showing sprite. OVERDRIVE: `shield_double_tap` (rising edges of key_defend within 16 frames),
+  CPU when hp < 60% (every 90 frames), MV_OD 30 frames untouchable (burst at 18: two side hitboxes, knock), then
+  od_t 600 / od_cool 480; my_dmg x1.3; strips x1.2 speed, act one step sooner; ghosts every 3 frames; embers (BFx
+  now has vx/vy). Rail 7 hits / 4 frames / 1.5x beam; drones dr_n 4, 12 bolts / 3 frames; ult `ult_od`: ticks every
+  6 (10), side pillars at tx +- 90(1-u) hit while > 30 px off, blow x14, 3 satellites in the GUI.
+  Rocket Charge = case 1 while `running()` (is_running or |hspeed| > walkspd + .8): hspeed 8.5 (10 OD) t 5..21, hits
+  at 8/13/18. Magnetic Grapple = case 50 while running: claw 11 px/step from the fist (frame 3), proximity catch
+  (needs the target's can_gethurt), `hold_fighter` (controller can_move/can_attack off, x/y pinned) reel 8 / lift 14,
+  slam = unblockable knock 2.4x. Support fire: ORB_SUPPORT (mask 24 at 0.9 scale - tests tell it apart) every 150 (70
+  OD) frames when idle and someone is within 220 px. Victory: `enemies_beaten` (as grey.c) + 40 calm frames -> MV_WIN.
+  `end_move` releases whatever a cancelled move holds; `own_ctrl` = the controller even if the link broke (FIX: after
+  the refactor a strike ending with a broken link left is_attacking set); destroy clears the controller's is_attacking.
+  No libm: `screen_angle` (polynomial atan2) angles the cable.
+- Tests: emu_test [34l]-[34q] (OD start/burst/strips/damage/afterimages/duration/cool-down/CPU, charge, grapple incl.
+  miss / hit while holding / untouchable target, support fire, victory, OD skills + FULL ARRAY); fuzz_emerald adds
+  running starts, shield double taps, and LEFT_ATTACKING. Preview: replay scenario `emerald3`.
+
 ## v22 (Emerald Bot Mk-II "Jade Sentinel") — BUILT
 User: "Now overwhelmgly upgrade green bot". Emerald Bot (roster 1011, object 690 `o_emerald_bot`) rebuilt.
 - Art (`art/emerald/`, rendered by `art/emerald_bot.py <out>`): `mech.py` = posed rig of polygon plates

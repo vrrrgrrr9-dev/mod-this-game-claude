@@ -5,11 +5,13 @@ from anims import ANIMS
 from fx import FX
 from mech import OX, OY
 
-SOUNDS = ['servo', 'thrust', 'railcharge', 'railfire', 'blade', 'pew', 'emp', 'lock', 'orbital']
+SOUNDS = ['servo', 'thrust', 'railcharge', 'railfire', 'blade', 'pew', 'emp', 'lock', 'orbital', 'overdrive', 'claw', 'vent']
 
 
 def sprites():
+    """the body strips, the same strips in OVERDRIVE (EMO_x = EM_x + EM_ANIM_COUNT), the effects, the face"""
     out = [(f'emerald_bot_{n}.png', 'EM_' + n.upper(), k, OX, OY) for n, (k, _, _) in ANIMS.items()]
+    out += [(f'emerald_od_{n}.png', 'EMO_' + n.upper(), k, OX, OY) for n, (k, _, _) in ANIMS.items()]
     out += [(f'emerald_fx_{n}.png', 'EMF_' + n.upper(), v[2], v[3], v[4]) for n, v in FX.items()]
     out.append(('emerald_bot_face.png', 'EM_FACE', 1, 0, 0))
     return out
@@ -33,6 +35,7 @@ def header():
     sp = sprites()
     o = ['/* generated from art/emerald/manifest.py - do not edit */', '#pragma once', '#include <stdint.h>', '']
     o.append('enum {'); o += [f'    {e},' for _, e, *_ in sp]; o.append('    EM_SPRITE_COUNT\n};')
+    o.append(f'#define EM_ANIM_COUNT {len(ANIMS)}           /* EMO_x == EM_x + EM_ANIM_COUNT */')
     o.append('enum {'); o += [f'    ES_{n.upper()},' for n in SOUNDS]; o.append('    ES_COUNT\n};')
     o.append('typedef struct { char file[32]; uint8_t frames; int16_t ox, oy; } EmeraldSpriteDef;')
     o.append('static const EmeraldSpriteDef k_emerald_sprites[EM_SPRITE_COUNT] = {')
@@ -47,10 +50,14 @@ def header():
     # = {fist x, fist y, core x, core y} from the origin, facing right (k_em_point_first: -1 = none)
     pts = points()
     first, flat = [], []
+    where = {}
     for f, e, k, ox, oy in sp:
-        n = f[len('emerald_bot_'):-4] if f.startswith('emerald_bot_') else None
-        if n in pts:
-            first.append(len(flat)); flat += pts[n]
+        n = f[len('emerald_bot_'):-4] if f.startswith('emerald_bot_') else (
+            f[len('emerald_od_'):-4] if f.startswith('emerald_od_') else None)
+        if n in where:
+            first.append(where[n])                       # (an overdrive strip: the same pose, the same points)
+        elif n in pts:
+            where[n] = len(flat); first.append(len(flat)); flat += pts[n]
         else:
             first.append(-1)
     o.append(f'#define EM_POINT_COUNT {len(flat)}')
