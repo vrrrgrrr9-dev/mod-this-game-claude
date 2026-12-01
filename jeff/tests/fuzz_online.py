@@ -43,6 +43,7 @@ for team, role in ((1, 1), (2, 4)):
 hit_return = alloc(16)
 OL = [None]
 def new_match():
+    if 'peer_T' in globals(): peer_T[0] = 0
     if OL[0]:
         insts.pop(OL[0].id, None); by_ptr.pop(OL[0].ptr, None)
     o = new_inst(36); o.set('socket', 7.0); o.set('tick', float(rng.randint(0, 5000)))
@@ -57,6 +58,7 @@ def deliver(pkt):
     OL[0].set('async_load', float(mid))
     call_at2(0x14e0bc4, OL[0].ptr, OL[0].ptr)
 mask = [1]
+last_phase, last_T, peer_T = [0], [0], [0]
 call_at2(0x3055e50, 0, 0, 1)
 peer_nonce = [rng.randint(1, 2**31 - 1)]
 my_nonce = [0]
@@ -64,8 +66,8 @@ started = 0
 for f in range(int(FRAMES)):
     o = OL[0]
     r = rng.random()
-    if r < 0.002: new_match()
-    elif r < 0.006:
+    if r < 0.0008: new_match()
+    elif r < 0.003:
         mask[0] = rng.choice([0, 1, 1, 0x1001]); call_at2(0x3055e50, 0, 0, mask[0])
     elif r < 0.008: glob.set('game_gm', 1)
     elif r < 0.010: glob.set('game_gm', 2)
@@ -74,14 +76,27 @@ for f in range(int(FRAMES)):
     udp_sent.clear()
     call2('jeff_frame')
     for pk in udp_sent:
-        if len(pk[3]) >= 8 and pk[3][0] == 201: my_nonce[0] = struct.unpack_from('<I', pk[3], 4)[0]
+        if len(pk[3]) >= 20 and pk[3][0] == 201:
+            my_nonce[0], _, _, last_phase[0], _, last_T[0] = struct.unpack_from('<IIBBHI', pk[3], 4)
+    # a well-behaved other phone most of the time (the noise below still interferes)
+    if rng.random() < 0.6 and my_nonce[0]:
+        now = int(o.get('tick'))
+        def say(phase, T):
+            pkt = struct.pack('<BBBBIIBBHI', 201, ord('W'), ord('M'), 1, peer_nonce[0], my_nonce[0], 1, phase, 0, T)
+            if phase in (1, 2, 3): seen_T[(int(o.id), T)] = True
+            deliver(pkt)
+        if peer_nonce[0] > my_nonce[0]:                      # we lead: answer our proposal
+            say(2 if last_phase[0] in (1, 3) else 0, last_T[0] if last_phase[0] in (1, 3) else 0)
+        else:                                                # we follow: propose, then commit
+            if not peer_T[0] or now > peer_T[0] + 400: peer_T[0] = now + 300
+            say(3 if now >= peer_T[0] - 90 else 1, peer_T[0])
     for _ in range(rng.choice([0, 0, 1, 2])):
         kind = rng.random()
         T = int(o.get('tick')) + rng.choice([0, 50, 130, 300, 400, -20])
         if kind < 0.55:
             phase = rng.choice([0, 1, 2, 3, 7])
             seen = my_nonce[0] if rng.random() < 0.8 else rng.randint(0, 2**32 - 1)
-            nonce = peer_nonce[0] if rng.random() < 0.9 else rng.randint(0, 2**32 - 1)
+            nonce = peer_nonce[0] if rng.random() < 0.995 else rng.randint(0, 2**32 - 1)   # (a stray sender restarts the talk)
             if rng.random() < 0.02: peer_nonce[0] = rng.randint(1, 2**31 - 1)
             pkt = struct.pack('<BBBBIIBBHI', 201, ord('W'), ord('M'), 1, nonce, seen, rng.choice([1, 1, 0, 255]), phase, 0, max(0, T) & 0xffffffff)
             if phase in (1, 2, 3): seen_T[(int(o.id), max(0, T))] = True      # (2: our proposal answered)
