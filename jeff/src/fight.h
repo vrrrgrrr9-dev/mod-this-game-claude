@@ -23,6 +23,9 @@ bool local_fx_enabled(unsigned off_bit);                     /* local fight and 
 enum { MOD_CHEAT_INSTANT_POWERS = 1u << 11, MOD_CHEAT_MANA_REGEN = 1u << 12 };   /* Cheats panel: set = switched on */
 bool local_mod_cheat(unsigned bit);                          /* not online and that switch on */
 float fight_delta(void);                   /* combat.c: global.deltatime (1 a frame at 60 fps, 2 at 30), clamped */
+void online_rules_frame(void);             /* online_rules.c: once a frame - the shared Infinite Mana talk */
+bool shared_mana_now(void);                /* online_rules.c: agreed with the other phone and this tick is past the start */
+void online_rules_gui(CInstance *s);       /* online_rules.c: the notice when it starts */
 bool instant_powers(CInstance *fighter);   /* combat.c: Instant Powers is on for this fighter (its local player, a local fight) */
 void instant_powers_step(CInstance *fighter, CInstance *controller);   /* combat.c: stock and Creator fighters */
 CInstance *fight_instance(const RValue *value);

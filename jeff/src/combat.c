@@ -248,8 +248,12 @@ RValue *combat_plr_step(CInstance *s, CInstance *o, RValue *ret, int count, RVal
             feedback_remaining = 100;
         }
     }
+    /* online: the shared Infinite Mana both phones agreed on (online_rules.c) - every fighter, from its tick */
+    CInstance *shared = !controller && shared_mana_now() ? fight_parent(s) : 0;
+    if (shared) refill_mana(shared);
     RValue *result = stock_plr_step(s, o, ret, count, args);
     if (mana && fight_parent(s) == controller) refill_mana(controller);
+    if (shared && fight_parent(s) == shared) refill_mana(shared);
     if (controller && fight_parent(s) == controller && local_mod_cheat(MOD_CHEAT_INSTANT_POWERS))
         instant_powers_step(s, controller);
     if (controller && !mana && fight_parent(s) == controller && local_mod_cheat(MOD_CHEAT_MANA_REGEN))

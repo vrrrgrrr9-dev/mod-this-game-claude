@@ -1,5 +1,20 @@
 # Jeff, Black Holing Scyther and Grey — new fighters for the WOTU Coco mod
 
+## v25.2 Shared Infinite Mana online
+
+- **Infinite Mana now works online as a shared rule:** when both players have this mod with
+  Infinite Mana switched on, **both** fighters get infinite mana in that match. It only switches
+  on when the two phones have agreed on it.
+- **How the phones agree:** at the start of an online match, phones with the switch on exchange
+  small messages over the match's own connection. They agree on a start tick about 5 seconds in;
+  from then on both phones top up both fighters' mana on the same game ticks, so the two phones
+  stay in sync. A banner, "INFINITE MANA - BOTH PLAYERS", shows when it starts. Once agreed it
+  stays on for that match, even if a switch is flipped.
+- **Against a player without the mod, or with the switch off:** nothing changes, for either of
+  you. Their game ignores the messages.
+- The other fight cheats (Mana Regen, cooldown, HP, immunity, dash, Instant Powers) stay local.
+- The Cheats panel has a line about this under the fight cheats.
+
 ## v25.1 Mana Regen
 
 - **New cheat: Mana Regen** (Cheats panel, under Infinite Mana; off by default, local fights only).

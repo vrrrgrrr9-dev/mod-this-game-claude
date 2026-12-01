@@ -459,6 +459,7 @@ static void play(CInstance *s, int snd) {
 /* Draw GUI End of o_control_game / o_player_control (one of them acts each frame) */
 void impact_gui(CInstance *s, CInstance *o) {
     (void)o;
+    online_rules_gui(s);                             /* (online_rules.c: the shared Infinite Mana notice) */
     if (g_imp.state == IMP_IDLE || !fx_frame_host(s)) return;
     if (!local_fx_enabled(FX_IMPACT_OFF) || room_of(s) != g_imp.room) { stop(s); return; }
     double colour = 0xffffff, alpha = 1;

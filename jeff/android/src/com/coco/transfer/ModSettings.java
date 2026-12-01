@@ -42,6 +42,12 @@ final class ModSettings {
         {0, 12, 1, 11, 6, 7, 8},
         {2, 4, 3, 5},
     };
+    /** A line under a section, or null. */
+    private static final String[] SECTION_NOTES = {
+        null,
+        "Online, Infinite Mana works for BOTH players when you both have this mod with it on.",
+        null,
+    };
     private static final int[][] PALETTES = {
         {0xff12204b, 0xff202f62, 0xff87bfff},
         {0xff091d24, 0xff12313a, 0xff76ebdc},
@@ -134,6 +140,14 @@ final class ModSettings {
                 row.addView(toggle(activity, items[k], current, colors, thumbs, tracks), cell(activity));
             }
             if (items.length % perRow != 0) row.addView(new LinearLayout(activity), cell(activity));   /* keep the grid */
+            if (SECTION_NOTES[section] != null) {
+                TextView note = new TextView(activity);
+                note.setText(SECTION_NOTES[section]);
+                note.setTextColor(0xffb1bbcd);
+                note.setTextSize(12);
+                note.setPadding(dp(activity, 8), dp(activity, 2), dp(activity, 8), dp(activity, 2));
+                content.addView(note);
+            }
         }
         AlertDialog dialog = new AlertDialog.Builder(activity, AlertDialog.THEME_DEVICE_DEFAULT_DARK)
             .setTitle("Cheats").setView(scroll).setPositiveButton("Done", null).create();

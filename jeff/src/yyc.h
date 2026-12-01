@@ -89,6 +89,8 @@ void F_FileExists(RValue *r, CInstance *s, CInstance *o, int n, RValue *a);
 void F_BufferLoad(RValue *r, CInstance *s, CInstance *o, int n, RValue *a);
 void F_BufferGetSize(RValue *r, CInstance *s, CInstance *o, int n, RValue *a);
 void F_BufferDelete(RValue *r, CInstance *s, CInstance *o, int n, RValue *a);
+void F_DsMapFindValue(RValue *r, CInstance *s, CInstance *o, int n, RValue *a);
+void F_NetworkSendUDP(RValue *r, CInstance *s, CInstance *o, int n, RValue *a);
 void F_AudioCreateBufferSound(RValue *r, CInstance *s, CInstance *o, int n, RValue *a);
 void F_AudioPlaySound(RValue *r, CInstance *s, CInstance *o, int n, RValue *a);
 void F_AudioStopSound(RValue *r, CInstance *s, CInstance *o, int n, RValue *a);

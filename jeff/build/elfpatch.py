@@ -55,6 +55,7 @@ BASE_RAW = [
 ]
 FEATURE_RAW = [
     (0x13d1ed4, [0xfc190fe8, 0xa9017bfd], 'combat_plr_step'),
+    (0x14e0bc4, [0xfc180fea, 0x6d0123e9], 'online_net_event'),   # o_control_online's receive event
     (0x11708c0, [0x6db733ed, 0x6d012beb], 'creator_combo_dispatch'),
     (0x157725c, [0xd10443ff, 0xa90d7bfd], 'creator_move_draw_0'),
     (0x15788d8, [0xd10443ff, 0xa90d7bfd], 'creator_move_draw_1'),

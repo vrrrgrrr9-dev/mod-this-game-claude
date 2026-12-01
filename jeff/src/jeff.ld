@@ -45,6 +45,7 @@ stock_move_draw_cont_4 = 0x159487c;
 stock_move_draw_cont_5 = 0x15964e0;
 stock_roster_card_cont = 0x16e486c;
 runner_process_cont = 0xaeb6a8;     /* RunnerJNILib_Process + 4 */
+online_net_cont = 0x14e0bc8;        /* gml_Object_o_control_online_Other_68 + 4 */
 
 PHDRS {
     text PT_LOAD FLAGS(5);

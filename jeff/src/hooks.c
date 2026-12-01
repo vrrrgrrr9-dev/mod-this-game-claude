@@ -390,6 +390,11 @@ bool local_cheat_enabled(unsigned bit) {
     return !online_mode() && (__atomic_load_n(&coco_cheat_word, __ATOMIC_ACQUIRE) & bit) != 0;
 }
 
+/* the switch as the player set it, online included (online_rules.c's shared Infinite Mana asks) */
+bool user_cheat_choice(unsigned bit) {
+    return (__atomic_load_n(&g_cheats_user, __ATOMIC_ACQUIRE) & bit) != 0;
+}
+
 /* The Cheats panel's own switches after the nine Coco ones: Blood (bit 9) and Impact Frames (bit 10),
    sent set when switched OFF (ModSettings.OFF_BITS), so they are on by default. They never reach the
    Coco word (its code knows bits 0..8 only); local fights only, like everything they drive. */
@@ -428,6 +433,7 @@ void jeff_frame(void) {
     __atomic_store_n(&g_cheats_online, on, __ATOMIC_RELEASE);
     unsigned user = __atomic_load_n(&g_cheats_user, __ATOMIC_ACQUIRE);
     cheats_put(on ? (user & ONLINE_SWITCHES) : user);
+    online_rules_frame();
 }
 
 /* RunnerJNILib.Process entry: its first instruction (str d10, [sp, #-0x80]!) is replaced by a branch

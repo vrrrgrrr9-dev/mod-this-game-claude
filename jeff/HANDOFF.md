@@ -15,6 +15,32 @@ Scratch root: `S=/tmp/claude-0/-home-user-mod-this-game-claude/51a3ce15-244d-502
 - Run python art/move scripts WITHOUT `-I` (they import sibling modules): `$S/venv/bin/python art/grey/moves.py <out.h>`.
 - Deliverables go in `$S/deliver`. Last shipped: `WOTU_COCO69_Jeff_Scyther_Grey_v10.apk`.
 
+## v25.2 (shared Infinite Mana online) — BUILT
+User asked again for infinite mana online ("Keep it fully online", they meet random players). One-sided: declined
+again (cheating on real players; o_control_online compares per-tick p1/p2 checksums). Offered and built instead: a
+SHARED rule that needs both phones to run this APK with the switch on (user: "Ok do the other thing then").
+- `src/online_rules.c`. Online netcode facts (decompiled): o_control_online Other_68 @0x14e0bc4 reads async_load
+  type (3 = data), buffer, ip, port, then `buffer_read(buffer_u8)` = message id and acts only on 66-70 / 96-118
+  (input = id 114: u16 tick + 9 buffer_bool; any non-zero byte reads as pressed, so no spare bits). Step_1 @0x14da768
+  sends with network_send_udp(self.socket, global.otherplrip, global.otherplrport, buf, size). Rollback:
+  nonline_rollback sets tick, calls nonline_set_state(tick % max_ticks), desync_timeout 45; save_state keeps 62
+  controller values + fighter values (x, y, sprite, alarms, hp, energy, keys, states).
+- Protocol (id 201, 20 bytes LE: 201 'W' 'M' ver1 | u32 nonce | u32 seen | u8 flags (bit0 mana) | u8 phase | u16 0 |
+  u32 T): sent every 3 frames from jeff_frame -> online_rules_frame while the switch is on (and to T+60 once
+  agreed). Smaller nonce leads: when both on and each has seen the other, propose T = tick + 300; follower accepts
+  with >= 120 ticks to spare and ACKs; leader commits at T-90 with the ACK (else drops T, re-proposes); follower takes
+  COMMIT before T, drops T at T otherwise. A new o_control_online (match) resets. Residual risk: every COMMIT in the
+  last 90 ticks lost -> phones disagree (then the game's desync handling).
+- Rule: combat_plr_step, `!controller && shared_mana_now()` (committed && o_control_online.tick >= T) -> refill the
+  fighter's parent, before and after the stock step; every fighter, both phones; replayed ticks identical.
+  The Coco word's bit 0 stays 0 online. Banner via impact_gui -> online_rules_gui (200 frames).
+- Hook: elfpatch FEATURE_RAW (0x14e0bc4, [0xfc180fea, 0x6d0123e9], 'online_net_event'); trampoline
+  `stock_online_net` (str d10, [sp, #-0x80]!; b online_net_cont = 0x14e0bc8). gen_engine: F_DsMapFindValue,
+  F_NetworkSendUDP; VARS async_load socket tick otherplrip otherplrport. hooks.c `user_cheat_choice()`.
+- Tests: emu_test [43] (hook installed; hello packets; no answer -> nothing; game packets still reach the game; leader
+  path propose/ack/commit/from T; replayed tick before T; switch-off after agreement; banner; follower path; late
+  proposal refused; no commit -> nothing; switched off -> silent; foreign packet passed on).
+
 ## v25.1 (Mana Regen) — BUILT
 User: "Infinite mana worked, make a system that does mana replenishment infinitely".
 - Cheats panel bit 12 `Mana Regen` (ON bit, default off; ModSettings LABELS[12], fight section after Infinite Mana).
@@ -458,7 +484,9 @@ local-only (`jeff_frame` in `src/hooks.c` forces the cheat word to 0 when `globa
 
 ## Constraints (still in effect)
 - Jeff/Scyther/Grey are OFFLINE-ONLY in character select (online play unchanged). Keep it that way.
-- Fight cheats: local-only (mana, cooldown, HP / one-tap, immunity, dash & jump, Instant Powers); do not add an
-  online unlock. The unlock switches (chickens, money, unlocks, XP) pass online since v25 (menus/shop/save only).
+- Fight cheats: local-only (mana, regen, cooldown, HP / one-tap, immunity, dash & jump, Instant Powers); no
+  one-sided online version (asked many times, declined). The unlock switches (chickens, money, unlocks, XP) pass
+  online since v25 (menus/shop/save only). Since v25.2 Infinite Mana is also a SHARED online rule: both phones with
+  this APK and the switch on agree on it (online_rules.c), then both fighters get it - never one side alone.
 - Same signing key / package / version (installs as an update; checked by the build).
 - No model identifiers in commits/code. Don't commit secrets. User email is private.

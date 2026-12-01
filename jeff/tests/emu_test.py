@@ -453,6 +453,22 @@ def st_event_perform():
 def st_buffer_create():
     a = args_rv(3, X(4)); n = int(a[0][1]); bid = next_pbuf[0]; next_pbuf[0] += 1
     pbufs[bid] = (alloc(n), n); calls.append(('buffer_create', bid, n)); rv_write(X(0), float(bid))
+ds_maps, udp_sent = {}, []
+def st_ds_map_find():
+    a = args_rv(2, X(4))
+    v = ds_maps.get(int(a[0][1]) if a[0][0] == 'num' else -1, {}).get(a[1][1])
+    rv_write(X(0), v)
+def st_udp_send():
+    a = args_rv(5, X(4))
+    bid, n = sid_of(a[3]), int(a[4][1])
+    addr = pbufs.get(bid, (0, 0))[0]
+    udp_sent.append((a[0][1], a[1][1], a[2][1], bytes(uc.mem_read(addr, n)) if addr else b''))
+    rv_write(X(0), float(n))
+def st_any_buffer_delete():
+    kind, ref = rv_read(X(4))
+    if kind == 'num' and int(ref) in pbufs:
+        pbufs.pop(int(ref)); calls.append(('pbuf_delete', int(ref))); rv_write(X(0), None); return
+    st_buffer_delete()
 def st_buffer_address():
     a = args_rv(1, X(4)); addr = pbufs.get(sid_of(a[0]), (0, 0))[0]
     uc.mem_write(X(0), struct.pack('<QII', addr, 0, 3))
@@ -499,7 +515,8 @@ STUB = {
     'YYGML_draw_rectangle': st_rect,
     'F_SpriteAdd': st_sprite_add, 'F_SpriteExists': st_noop_ret, 'F_AudioCreateStream': st_stream,
     'F_FileExists': st_file_exists, 'F_BufferLoad': st_buffer_load, 'F_BufferGetSize': st_buffer_size,
-    'F_BufferDelete': st_buffer_delete, 'F_AudioCreateBufferSound': st_buffer_sound,
+    'F_BufferDelete': st_any_buffer_delete, 'F_AudioCreateBufferSound': st_buffer_sound,
+    'F_DsMapFindValue': st_ds_map_find, 'F_NetworkSendUDP': st_udp_send,
     'F_AudioPlaySound': st_play, 'F_AudioStopSound': st_noop_ret, 'F_AudioSoundPitch': st_pitch,
     'F_GPUSetBlendMode': st_blend, 'F_InstanceCreateDepth': st_icreate, 'F_InstanceNumber': st_inum,
     'F_InstanceFind': st_ifind, 'F_InstanceExists': st_iexists, 'F_ObjectSetSprite': st_objspr,
@@ -3494,6 +3511,121 @@ check(human.get('plr_energy') == 100, 'with Infinite Mana on as well, the bar is
 call_at(0x3055e50, 0, 0, 0)
 human.set('plr_energy', 40); mr_frames(10)
 check(human.get('plr_energy') == 40, 'switched off: no regen')
+
+print('[43] Online: a SHARED Infinite Mana, only once both phones (this mod, switch on) have agreed on it')
+check(branch_at(0x14e0bc4) == (True, False, J['online_net_event']), "o_control_online's receive event -> online_net_event")
+HOOKS[BASE + J['stock_online_net']] = lambda: calls.append(('stock_online_net', X(0)))
+OL = new_inst(36)                                        # the online match's controller (socket, tick)
+OL.set('socket', 7.0); OL.set('tick', 100.0)
+glob.set('otherplrip', ('str', '10.0.0.2')); glob.set('otherplrport', 6510.0)
+glob.set('game_gm', 2); glob.set('game_freeze', 0)
+human.set('plr_energy', 10); human.set('plr_maxenergy', 100); human.set('is_dead', 0)
+cpu.set('plr_energy', 10); cpu.set('plr_maxenergy', 100)
+call_at(0x3055e50, 0, 0, 1)                              # Infinite Mana on
+check(cheat_word() == 0, 'online the Coco word still gets no fight switch')
+def ol_frames(n, step=1):
+    for _ in range(n):
+        OL.set('tick', OL.get('tick') + step); call('jeff_frame')
+def packets(): return [dict(zip(('id', 'w', 'm', 'ver', 'nonce', 'seen', 'flags', 'phase', 'pad', 'T'),
+                                struct.unpack('<BBBBIIBBHI', pk[3]))) | {'to': (pk[1], pk[2], pk[0])} for pk in udp_sent]
+def deliver(nonce, seen, on, phase, T, raw=None):
+    pkt = raw if raw is not None else struct.pack('<BBBBIIBBHI', 201, ord('W'), ord('M'), 1, nonce, seen, 1 if on else 0, phase, 0, T)
+    bid = next_pbuf[0]; next_pbuf[0] += 1
+    addr = alloc(len(pkt)); uc.mem_write(addr, pkt); pbufs[bid] = (addr, len(pkt))
+    mid = 9000 + bid
+    ds_maps[mid] = {'type': 3.0, 'buffer': float(bid), 'size': float(len(pkt)), 'ip': ('str', '10.0.0.2')}
+    OL.set('async_load', float(mid))
+    calls.clear(); call_at(0x14e0bc4, OL.ptr, OL.ptr)
+    return calls[:]
+def mana_step(f=body):
+    call_at(0x13d1ed4, f.ptr, f.ptr, hit_return, 0, 0)
+udp_sent.clear(); ol_frames(4)
+pk = packets()
+check(pk and all(p['id'] == 201 and (p['w'], p['m'], p['ver']) == (ord('W'), ord('M'), 1) and p['flags'] == 1 and
+                 p['phase'] == 0 and p['nonce'] and p['to'] == ('10.0.0.2', 6510.0, 7.0) for p in pk),
+      f'switched on, it says so to the other phone through the match socket ({len(pk)} hello packets)')
+me = pk[-1]['nonce']
+ol_frames(600)
+mana_step()
+check(human.get('plr_energy') == 10, 'an opponent without the mod never answers: no mana for anyone')
+c = deliver(0, 0, False, 0, 0, raw=bytes([114, 1, 0]) + bytes(9))
+check(('stock_online_net', OL.ptr) in c, "the game's own packets still go on to the game's code")
+# we lead (a bigger nonce on the other side): hello -> proposal -> ack -> commit -> from T on
+peer = me + 1000
+deliver(peer, 0, True, 0, 0)
+udp_sent.clear(); ol_frames(4)
+check(packets() and packets()[-1]['seen'] == peer and packets()[-1]['phase'] == 0,
+      'it has seen the other phone, but waits until the other phone has seen it')
+deliver(peer, me, True, 0, 0)
+udp_sent.clear(); ol_frames(4)
+prop = [p for p in packets() if p['phase'] == 1]
+T = prop[-1]['T'] if prop else 0
+now = int(OL.get('tick'))
+check(prop and 290 <= T - now <= 305, f'both on, both seen: the leader proposes a start tick 5 s ahead (T = now + {T - now})')
+deliver(peer, me, True, 2, T)                             # the other phone accepts
+ol_frames(T - 95 - int(OL.get('tick')))
+udp_sent.clear(); ol_frames(10)
+check(any(p['phase'] == 3 and p['T'] == T for p in packets()), '90 ticks before T, with the answer in hand, it commits')
+mana_step()
+check(human.get('plr_energy') == 10, 'not yet: the rule starts at T')
+ol_frames(T - int(OL.get('tick')))
+human.set('plr_energy', 10); cpu.set('plr_energy', 10)
+mana_step(); mana_step(bot)
+check(human.get('plr_energy') == 100 and cpu.get('plr_energy') == 100, 'from tick T both fighters have infinite mana')
+OL.set('tick', float(T - 5)); human.set('plr_energy', 10)
+mana_step()
+check(human.get('plr_energy') == 10, 'a tick before T replayed (rollback): still without - the same as the first time')
+OL.set('tick', float(T + 50))
+call_at(0x3055e50, 0, 0, 0); human.set('plr_energy', 10); mana_step()
+check(human.get('plr_energy') == 100, 'once agreed, the switch no longer changes this match')
+calls.clear(); OL.set('tick', float(T + 20)); call('impact_gui', match.ptr, match.ptr)
+check(any(c[0] == 'text_tf' and 'INFINITE MANA' in (c[1] or '') for c in calls), 'both screens say so when it starts')
+call_at(0x3055e50, 0, 0, 1)
+# a new match: we follow (a smaller nonce on the other side)
+del insts[OL.id]; del by_ptr[OL.ptr]
+OL = new_inst(36); OL.set('socket', 7.0); OL.set('tick', 50.0)
+udp_sent.clear(); ol_frames(4)
+me2 = packets()[-1]['nonce']
+human.set('plr_energy', 10); mana_step()
+check(me2 != me and human.get('plr_energy') == 10, 'a new match starts over (a new nonce, no rule)')
+lead = 1 if me2 > 1 else 0
+check(lead, 'the test needs a nonce above 1')
+deliver(lead, me2, True, 0, 0)
+now = int(OL.get('tick'))
+deliver(lead, me2, True, 1, now + 100)                    # too close to accept
+udp_sent.clear(); ol_frames(3)
+check(not any(p['phase'] == 2 for p in packets()), 'a proposal with less than 120 ticks to spare is not taken')
+T2 = int(OL.get('tick')) + 300
+deliver(lead, me2, True, 1, T2)
+udp_sent.clear(); ol_frames(3)
+check(any(p['phase'] == 2 and p['T'] == T2 for p in packets()), 'the follower takes the proposal and answers it')
+deliver(lead, me2, True, 3, T2)
+ol_frames(T2 - int(OL.get('tick')))
+human.set('plr_energy', 10); mana_step()
+check(human.get('plr_energy') == 100, 'with the commit before T, the follower has it from T too')
+# a follower whose commit never comes drops T
+del insts[OL.id]; del by_ptr[OL.ptr]
+OL = new_inst(36); OL.set('socket', 7.0); OL.set('tick', 50.0)
+udp_sent.clear(); ol_frames(4); me3 = packets()[-1]['nonce']
+deliver(1, me3, True, 0, 0); T3 = int(OL.get('tick')) + 300
+deliver(1, me3, True, 1, T3)
+ol_frames(T3 + 10 - int(OL.get('tick')))
+human.set('plr_energy', 10); mana_step()
+check(human.get('plr_energy') == 10, 'no commit by T: the follower never starts it')
+# switched off at our end: never agreed
+del insts[OL.id]; del by_ptr[OL.ptr]
+call_at(0x3055e50, 0, 0, 0)
+OL = new_inst(36); OL.set('socket', 7.0); OL.set('tick', 50.0)
+udp_sent.clear(); ol_frames(10)
+check(not udp_sent, 'switched off: nothing is sent')
+deliver(1, 0, True, 1, 400)
+udp_sent.clear(); ol_frames(400)
+human.set('plr_energy', 10); mana_step()
+check(not udp_sent and human.get('plr_energy') == 10, 'and nothing is agreed')
+c = deliver(5, 0, True, 0, 0, raw=bytes([201, ord('X'), ord('M'), 1]) + bytes(16))
+check(('stock_online_net', OL.ptr) in c, 'a packet that is not ours is left to the game')
+del insts[OL.id]; del by_ptr[OL.ptr]
+glob.set('game_gm', 1); call('jeff_frame')
 
 print('\nRESULT:', 'ALL PASSED' if not fails else f'{len(fails)} FAILED')
 sys.exit(1 if fails else 0)

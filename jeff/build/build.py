@@ -67,7 +67,7 @@ def build_native(work, libyoyo, assets, droid):
     objs = []
     for c in ('jeff.c', 'scyther.c', 'grey.c', 'hooks.c', 'combat.c', 'creator.c',
               'creator_combos.c', 'creator_appearance.c', 'namecards.c', 'zombie.c', 'emerald.c', 'blood.c', 'impact.c',
-              'impact_art.c', 'libc.c'):
+              'impact_art.c', 'online_rules.c', 'libc.c'):
         o = os.path.join(gen, c[:-2] + '.o')
         run(['clang'] + CFLAGS + ['-I', gen, '-I', SRC, '-c', os.path.join(SRC, c), '-o', o])
         objs.append(o)

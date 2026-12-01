@@ -61,6 +61,8 @@ FUNCS = {  # C name -> mangled engine symbol
     'F_BufferLoad': '_Z13F_BUFFER_LoadR6RValueP9CInstanceS2_iPS_',
     'F_BufferGetSize': '_Z17F_BUFFER_Get_SizeR6RValueP9CInstanceS2_iPS_',
     'F_BufferDelete': '_Z15F_BUFFER_DeleteR6RValueP9CInstanceS2_iPS_',
+    'F_DsMapFindValue': '_Z16F_DsMapFindValueR6RValueP9CInstanceS2_iPS_',
+    'F_NetworkSendUDP': '_Z18F_NETWORK_Send_UDPR6RValueP9CInstanceS2_iPS_',
     'F_AudioCreateBufferSound': '_Z25F_Audio_CreateBufferSoundR6RValueP9CInstanceS2_iPS_',
     # The emulator harness traps accidental use of the old streaming path.
     'F_AudioCreateStream': '_Z19F_AudioCreateStreamR6RValueP9CInstanceS2_iPS_',
@@ -140,7 +142,8 @@ img_effect img_effect2 col_combo1 col_combo2 col_seccombo1 col_seccombo2 col_ski
 selected mouse_x mouse_y spr_punch2 spr_punch3 spr_kick1 spr_kick2 spr_kick3
 itemobj item_id bought price spr_skill1 spr_skill2 charsel_char charsel_unlocked
 temp_combo1 temp_combo2 temp_seccombo1 temp_seccombo2 temp_skill1 temp_back temp_backcol temp_bottom temp_bottomcol temp_design temp_designcol temp_face temp_facecol temp_feet temp_feetcol temp_hair temp_haircol temp_hat temp_hatcol temp_mask temp_maskcol temp_overall temp_overallcol temp_overtop temp_overtopcol temp_top temp_topcol temp_skill2 txt
-atk atk_hit cd_toxic_dmg audio_voice_cd blend appear dissapear charsel_id deltatime'''.split()
+atk atk_hit cd_toxic_dmg audio_voice_cd blend appear dissapear charsel_id deltatime
+async_load socket tick otherplrip otherplrport'''.split()
 FUNCIDS = ['display_get_gui_width', 'display_get_gui_height', 'instance_exists', 'array_length_1d',
            'instance_create_depth']
 
