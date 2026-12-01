@@ -15,6 +15,17 @@ Scratch root: `S=/tmp/claude-0/-home-user-mod-this-game-claude/51a3ce15-244d-502
 - Run python art/move scripts WITHOUT `-I` (they import sibling modules): `$S/venv/bin/python art/grey/moves.py <out.h>`.
 - Deliverables go in `$S/deliver`. Last shipped: `WOTU_COCO69_Jeff_Scyther_Grey_v10.apk`.
 
+## v20.2 (online select: stale added fighters, card ID field) — BUILT
+User screenshot (online select, Ping 286): Coco, Reality Slicer, Green Nature, Solar Coco, Jeff, Black Holing
+Scyther, then "Grey" x4. Causes: (1) `global.charord` lasts the session; `charsel_add` puts 1005..1011 in it at
+a local select, and online `jeff_charsel_ext` only skipped adding -> stale entries listed online, and online
+`jeff_get_char` falls through for 1008/1009/1011 (`!online_mode()` guards) leaving the previous card's data
+(Grey). Fix: `charsel_remove_ours()` online (the first ext call runs before the stock Create makes the cards).
+(2) o_menu_charsel_control Create (decompiled 0x16e57e0): `card.charsel_char = char_obj` (OBJECT),
+`card.charsel_id = charord[i]` (roster ID). `draw_roster_card` read charsel_char -> custom cards (v19.2) and the
+v20.1 badge never drew on a phone. Now reads `charsel_id` (gen_engine VARS); badge moved to the top edge,
+halign set to left first. emu_test 486/486 (tests now set charsel_id + an object charsel_char).
+
 ## v20.1 (chickens online) — BUILT
 User: other Coco-mod players use the chickens online and ask why they can't; they only use chickens vs
 players with the mod and tell others it doesn't work for them. Done: `ONLINE_SWITCHES` (bit 2, Chicken

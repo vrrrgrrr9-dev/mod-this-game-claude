@@ -405,6 +405,7 @@ STUB = {
     'YYGML_shader_reset': lambda: calls.append(('shader_reset',)),
     'YYGML_draw_text_color': lambda: calls.append(('text_color', cstr(X(0)))),
     'YYGML_draw_text_transformed_color': lambda: calls.append(('text_tf', cstr(X(0)), round(S(0), 2), round(S(1), 2), round(S(2), 3), round(S(3), 3), W(1))),
+    'YYGML_draw_set_halign': lambda: calls.append(('halign', W(0))),
     'F_StringWidth': lambda: rv_write(X(0), 6.0 * len(args_rv(1, X(4))[0][1] or '')),
     'F_StringHeight': lambda: rv_write(X(0), 12.0),
     'F_DrawGetColor': lambda: rv_write(X(0), float(state.get('draw_colour', 0xffffff))),
@@ -558,6 +559,18 @@ glob.set('game_gm', 1.0)
 call('jeff_charsel_ext', menu.ptr)
 check([glob.arr.get(('charord', i)) for i in (1, 2, 3)] == [1005, 1006, 1007] and glob.get('chars_num') == 9,
       'back offline (game_gm 1): all six listed again')
+glob.arr[('charord', 10)] = 1010; glob.set('chars_num', 10)      # + the retired Cosmic Frog, last
+glob.set('game_gm', 2.0)                                           # straight from that local select to online
+call('jeff_charsel_ext', menu.ptr)
+check([glob.arr.get(('charord', i)) for i in range(1, 4)] == [12, 5, 9] and glob.get('chars_num') == 3,
+      f"online after a local select: the session's list loses all of ours "
+      f"({[glob.arr.get(('charord', i)) for i in range(1, 11)]}, {glob.get('chars_num')})")
+call('jeff_charsel_ext', menu.ptr)
+check(glob.get('chars_num') == 3, 'and stays that way')
+glob.set('game_gm', 1.0)
+call('jeff_charsel_ext', menu.ptr)
+check([glob.arr.get(('charord', i)) for i in range(1, 10)] == [1005, 1006, 1007, 1008, 1009, 1011, 12, 5, 9] and
+      glob.get('chars_num') == 9, 'local again: all six back, once')
 
 print('[3c] cheats: local fights only (global.game_gm == 2 turns them all off)')
 CHEAT_WORD = BASE + 0x3060000
@@ -2355,25 +2368,26 @@ call_at(0x11708c0, body.ptr, body.ptr, hit_return, 1, argv)
 check((0x11ffa40, 1310, 50) in calls, 'an old Erbito Combo 2 preset reloads on its original form')
 
 print('[38] Character-select namecards')
-tile = new_inst(389)
+tile = new_inst(282)                         # o_menu_charsel_char: charsel_char = the object, charsel_id = the ID
 tile.set('charsel_unlocked', 1)
 for char_id, frame in [(1001, 1), (1002, 0), (1003, 2), (1004, 3), (1005, 4),
                        (1006, 5), (1007, 6), (1008, 7), (1009, 8), (1011, 9)]:
-    tile.set('charsel_char', char_id)
+    tile.set('charsel_id', char_id)
+    tile.set('charsel_char', {1005: 685, 1006: 686, 1007: 687, 1008: 688, 1009: 689, 1011: 690}.get(char_id, 679))
     calls.clear()
     call_at(0x16e4868, tile.ptr, tile.ptr)
     check(any(c[0] == 'draw' and c[2] == frame and sprites[c[1]][0] == 'roster_cards.png'
               for c in calls) and tile.get('mask_index') == 882,
           f'character {char_id} uses its own card with the standard 48 × 77 tap mask')
 HOOKS[BASE + J['stock_roster_card']] = st_event('native_roster_card')
-tile.set('charsel_char', 6)
+tile.set('charsel_id', 6); tile.set('charsel_char', 523)
 calls.clear()
 call_at(0x16e4868, tile.ptr, tile.ptr)
 check(('native_roster_card',) in calls, 'base roster card keeps the native draw path')
 glob.set('game_gm', 2.0)
 tile.set('x', 100); tile.set('y', 50); tile.set('image_xscale', 1); tile.set('image_yscale', 1)
 for char_id in (1000, 1001, 1003, 1004):
-    tile.set('charsel_char', char_id)
+    tile.set('charsel_id', char_id); tile.set('charsel_char', 679)
     calls.clear()
     call_at(0x16e4868, tile.ptr, tile.ptr)
     badge = [c for c in calls if c[0] == 'text_tf']
@@ -2381,14 +2395,15 @@ for char_id in (1000, 1001, 1003, 1004):
     ok = len(badge) == 1 and badge[0][1] == 'MOD ONLY' and badge[0][6] == 0x3cc8ff and len(strip) == 1
     if ok:
         _, _, tx, ty, sx, sy, _ = badge[0]
-        ok = 100 < tx and tx + 48 * sx < 148 and 100 < ty < 127 and strip[0][2] >= 100 and strip[0][4] <= 125
+        ok = (100 < tx and tx + 48 * sx < 148 and 50 < ty < 60 and strip[0][1] >= 100 and strip[0][2] == 51 and
+              strip[0][3] <= 147 and strip[0][4] <= 66 and ('halign', 0) in calls)
     check(ok, f'online: chicken {char_id}\'s card says MOD ONLY inside the card ({badge} {strip})')
-tile.set('charsel_char', 6)
+tile.set('charsel_id', 6); tile.set('charsel_char', 1003)   # a stock fighter whose OBJECT number looks like a chicken ID
 calls.clear()
 call_at(0x16e4868, tile.ptr, tile.ptr)
 check(not [c for c in calls if c[0] == 'text_tf'], 'online: other cards carry no badge')
 glob.set('game_gm', 1.0)
-tile.set('charsel_char', 1001)
+tile.set('charsel_id', 1001); tile.set('charsel_char', 679)
 calls.clear()
 call_at(0x16e4868, tile.ptr, tile.ptr)
 check(not [c for c in calls if c[0] == 'text_tf'], 'offline: chicken cards carry no badge')

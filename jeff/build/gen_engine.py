@@ -29,6 +29,7 @@ FUNCS = {  # C name -> mangled engine symbol
     'YYGML_draw_set_colour': '_Z21YYGML_draw_set_colouri',
     'YYGML_draw_rectangle': '_Z20YYGML_draw_rectangleffffb',
     'YYGML_draw_text_transformed_color': '_Z33YYGML_draw_text_transformed_colorffPKcfffiiiif',
+    'YYGML_draw_set_halign': '_Z21YYGML_draw_set_haligni',
     'F_StringWidth': '_Z13F_StringWidthR6RValueP9CInstanceS2_iPS_',
     'F_StringHeight': '_Z14F_StringHeightR6RValueP9CInstanceS2_iPS_',
     'F_DrawGetColor': '_Z14F_DrawGetColorR6RValueP9CInstanceS2_iPS_',
@@ -119,7 +120,7 @@ img_effect img_effect2 col_combo1 col_combo2 col_seccombo1 col_seccombo2 col_ski
 selected mouse_x mouse_y spr_punch2 spr_punch3 spr_kick1 spr_kick2 spr_kick3
 itemobj item_id bought price spr_skill1 spr_skill2 charsel_char charsel_unlocked
 temp_combo1 temp_combo2 temp_seccombo1 temp_seccombo2 temp_skill1 temp_back temp_backcol temp_bottom temp_bottomcol temp_design temp_designcol temp_face temp_facecol temp_feet temp_feetcol temp_hair temp_haircol temp_hat temp_hatcol temp_mask temp_maskcol temp_overall temp_overallcol temp_overtop temp_overtopcol temp_top temp_topcol temp_skill2 txt
-atk atk_hit cd_toxic_dmg audio_voice_cd blend appear dissapear'''.split()
+atk atk_hit cd_toxic_dmg audio_voice_cd blend appear dissapear charsel_id'''.split()
 FUNCIDS = ['display_get_gui_width', 'display_get_gui_height', 'instance_exists', 'array_length_1d',
            'instance_create_depth']
 

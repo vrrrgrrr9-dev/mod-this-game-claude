@@ -1,5 +1,17 @@
 # Jeff, Black Holing Scyther and Grey — new fighters for the WOTU Coco mod
 
+## v20.2 Online character select fixes
+
+- **Grey shown four times online:** the character list lasts the whole session. A local character
+  select added Jeff, Scyther, Grey, the zombies and Emerald Bot to it, and an online select opened
+  afterwards still listed them. Online the game only knows Jeff, Scyther and Grey, so the zombies'
+  and Emerald Bot's cards repeated Grey's. Now an online select takes all of the added fighters back
+  out before it builds its cards. They return in the next local select.
+- **Card art and MOD ONLY:** each select card stores the fighter's object in `charsel_char` and its
+  roster ID in `charsel_id`. The v19.2 card code read `charsel_char`, so on a phone the custom cards
+  never showed, and neither did v20.1's MOD ONLY badge. They read `charsel_id` now. The badge sits on
+  the card's top edge, clear of the name.
+
 ## v20.1 Chickens online
 
 - The **Chicken Characters** switch now works online, as in the plain Coco mod. When it is on, the

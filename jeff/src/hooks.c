@@ -291,11 +291,36 @@ static void clear_mod_picks(void) {
     }
 }
 
-/* replaces the two `bl mod_charsel_ext` calls inside the mod's charsel Create hook */
+/* global.charord lasts the whole session: a local character select puts our fighters in it (charsel_add)
+   and nothing took them out again, so an online select opened after a local one listed them - and the
+   game knows only Jeff, Scyther and Grey online, so the zombies' and Emerald Bot's cards showed the
+   previous card's data (Grey). Online, every ID of ours (1005..1011, the retired 1010 included) is
+   taken back out before the cards are made. */
+static void charsel_remove_ours(void) {
+    RValue *ord = var_slot_r(g_pGlobal, g_VAR_charord.id);
+    RValue *num = var_slot_r(g_pGlobal, g_VAR_chars_num.id);
+    if (!ord || !num || (ord->kind & KIND_MASK) != VALUE_ARRAY) return;
+    int n = (int)rv_num(num);
+    if (n < 0 || n > 500) return;
+    int kept = 0;
+    for (int i = 1; i <= n; i++) {
+        double v = gget_i(&g_VAR_charord, i);
+        if (v >= JEFF_CHAR_ID && v <= EMERALD_BOT_CHAR_ID) continue;
+        if (++kept != i) gset_i(&g_VAR_charord, kept, v);
+    }
+    if (kept != n) {
+        RValue *w = var_slot_w(g_pGlobal, g_VAR_chars_num.id);
+        rv_free(w);
+        *w = rv_real(kept);
+    }
+}
+
+/* replaces the two `bl mod_charsel_ext` calls inside the mod's charsel Create hook (the first one runs
+   before the stock Create makes the cards from global.charord) */
 void jeff_charsel_ext(CInstance *s) {
     mod_charsel_ext(s);
     if (!g_pGlobal) return;
-    if (online_mode()) { clear_mod_picks(); return; }
+    if (online_mode()) { charsel_remove_ours(); clear_mod_picks(); return; }
     charsel_add(EMERALD_BOT_CHAR_ID);
     charsel_add(TOXIC_CHAR_ID);
     charsel_add(ZOMBIE_CHAR_ID);
