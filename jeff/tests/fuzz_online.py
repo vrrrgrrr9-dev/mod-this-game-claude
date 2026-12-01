@@ -30,6 +30,7 @@ def call_at2(va, *args):
 vars_ = alloc(0x40); uc.mem_write(vars_ + 0x14, struct.pack('<i', 0xe41))
 call2('jeff_initllvm', vars_)
 HOOKS[BASE + J['stock_online_net']] = lambda: None
+HOOKS.pop(BASE + ENG['gml_Script_scr_plr_step'], None)   # the patched entry must reach combat_plr_step
 HOOKS[BASE + J['stock_plr_step']] = lambda: None
 rng = random.Random(int(SEED))
 glob.set('game_gm', 2); glob.set('game_freeze', 0)
@@ -103,10 +104,10 @@ for f in range(int(FRAMES)):
         elif kind < 0.85: pkt = bytes([201, ord('W'), ord('M'), 1]) + bytes(rng.randint(0, 255) for _ in range(rng.choice([0, 5, 16, 40])))
         else: pkt = bytes([rng.choice([66, 114, 116, 201])]) + bytes(rng.randint(0, 255) for _ in range(20))
         deliver(pkt)
-    cur = int(o.get('tick'))
-    ticks = [cur]
+    tick_now = int(o.get('tick'))
+    ticks = [tick_now]
     if rng.random() < 0.15:                              # a rollback: the last few ticks replayed, then this one
-        k = rng.randint(1, 8); ticks = list(range(max(0, cur - k), cur + 1))
+        k = rng.randint(1, 8); ticks = list(range(max(0, tick_now - k), tick_now + 1))
     for t in ticks:
         o.set('tick', float(t))
         for fi, c in zip(fighters, ctrls):
@@ -116,7 +117,7 @@ for f in range(int(FRAMES)):
                 started += 1
                 if not any(key[0] == int(o.id) and key[1] <= t for key in seen_T):
                     bad.append(('RULE_BEFORE_AN_AGREED_TICK', f, t))
-    o.set('tick', float(cur))
+    o.set('tick', float(tick_now))
     calls.clear()
     if bad: print('frame', f, 'PROBLEM:', bad[:5]); break
 print('frames', FRAMES, 'rule-active fighter steps', started, 'problems', len(bad))
