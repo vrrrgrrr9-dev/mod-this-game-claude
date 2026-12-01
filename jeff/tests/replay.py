@@ -760,6 +760,29 @@ elif SCEN.startswith('emerald'):         # Emerald Bot Mk-II: every move, both s
         print('marks', marks)
         for i, im in enumerate(frames): im.save(os.path.join(OUT, f'f{i:04d}.png'))
         print('frames', len(frames)); sys.exit(0)
+    if SCEN == 'emerald_instant':                                    # v25: the Instant Powers cheat
+        def walk(n, v):
+            for _ in range(n):
+                eb.set('sprite_index', eb.get('spr_walk')); eb.set('image_speed', 0.34)
+                eb.set('image_xscale', 1 if v > 0 else -1); eb.set('hspeed', v); both(False)
+            eb.set('sprite_index', eb.get('spr_stand')); eb.set('image_xscale', 1)
+        call('jeff_cheats_set', 0, 0, 0)
+        place(160, 430); erun('INSTANT POWERS OFF: the rail locks it in place', 100, press=False, tail=12)
+        call('jeff_cheats_set', 0, 0, 0x800)
+        place(200, 470); marks['INSTANT POWERS ON: it fires at once, then walks off'] = len(frames)
+        eb.set('combo_next', 100); call('emerald_alarm3', eb.ptr, eb.ptr)
+        for _ in range(3): both(False)
+        walk(34, -2.6)
+        for _ in range(16): both(False)
+        place(170, 440); marks['DRONES: they work alone while it closes in'] = len(frames)
+        eb.set('combo_next', 110); call('emerald_alarm3', eb.ptr, eb.ptr)
+        for _ in range(3): both(False)
+        walk(44, 3.4)
+        erun('... and lands its own combo meanwhile', 1, tail=30)
+        call('jeff_cheats_set', 0, 0, 0)
+        print('marks', marks)
+        for i, im in enumerate(frames): im.save(os.path.join(OUT, f'f{i:04d}.png'))
+        print('frames', len(frames)); sys.exit(0)
     if SCEN == 'emerald3':                                           # Mk-III: only what is new
         def run_start(): eb.set('hspeed', 7.0)                       # (running)
         def tap_shield():

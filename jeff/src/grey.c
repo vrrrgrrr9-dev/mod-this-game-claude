@@ -157,6 +157,8 @@ typedef struct {
     int sp_kind;                                /* SPK_MOON / SPK_ARROW */
     int cust;                                   /* a creator-made character with the bow, not Grey */
     int bow, prev_def, def_t1, bow_cool;        /* the bow stance (double-tap shield) */
+    int instant;                                /* Instant Powers (Cheats panel): this skill comes out at once */
+    int bg_on, bg_tl, bg_t, bg_ev; float bg_x, bg_y, bg_f;   /* ... and its cast goes on without him */
 } Grey;
 
 static Grey g_grey[4];
@@ -1090,7 +1092,7 @@ static void home(CInstance *s, Grey *j) {
     j->home_v = gap / 6; j->home_t = 6;
 }
 static void start_move(CInstance *s, Grey *j, int tl, int chain) {
-    j->move = tl; j->t = 0; j->ev = 0; j->mx_prev = 0;
+    j->move = tl; j->t = 0; j->ev = 0; j->mx_prev = 0; j->instant = 0;
     j->dir = facing(s);
     iset(s, &g_VAR_combo_next, chain);
     iset_b(s, &g_VAR_combo_nextcombo, false);
@@ -1106,6 +1108,13 @@ static void end_move(CInstance *s, Grey *j) {
     j->move = MOVE_NONE; j->home_t = 0;
     bset(s, &g_VAR_image_speed, 0.25);
     if (sget_i(s, &g_VAR_alarm, 2) > 1) bset_i(s, &g_VAR_alarm, 2, 1);      /* finished early: chain now */
+}
+/* Instant Powers: the skill's wind-up is skipped - the axe swings (the cast slams) next frame */
+static void instant_start(CInstance *s, Grey *j, int t) {
+    if (!instant_powers(s)) return;
+    j->instant = 1; j->t = t;
+    GPose p; tl_sample(j->move, (float)t, &p);
+    j->mx_prev = g_tl_has_mx[j->move] ? p.mx : 0;
 }
 static void start_special(CInstance *s, Grey *j);
 static void grey_start(CInstance *s, int step) {
@@ -1128,8 +1137,8 @@ static void grey_start(CInstance *s, int step) {
     case 12: if (on_air(s)) start_move(s, j, GT_AA2, k_gtl[GT_AA2].chain); else goto end_combo; break;   /* air chain */
     case 13: if (on_air(s)) start_move(s, j, GT_AA3, -1); else goto end_combo; break;
     case 61: start_move(s, j, GT_AB, -1); break;
-    case 100: start_move(s, j, GT_S1, -1); bset(s, &g_VAR_hspeed, 0); break;
-    case 110: start_move(s, j, GT_S2, -1); bset(s, &g_VAR_hspeed, 0); break;
+    case 100: start_move(s, j, GT_S1, -1); bset(s, &g_VAR_hspeed, 0); instant_start(s, j, 12); break;
+    case 110: start_move(s, j, GT_S2, -1); bset(s, &g_VAR_hspeed, 0); instant_start(s, j, 9); break;
     default:                                               /* unknown step: end the attack cleanly */
     end_combo:
         iset(s, &g_VAR_combo_next, -1);
@@ -1172,6 +1181,13 @@ static void move_step(CInstance *s, Grey *j) {
     }
     run_events(s, j, j->move, t, &j->ev, sx_(s), sy_(s), j->dir);
     if (j->move == MOVE_NONE) return;
+    if (j->instant && j->move == GT_S1 && t >= 20) { end_move(s, j); return; }   /* through him: free */
+    if (j->instant && j->move == GT_S2 && t >= 10) {        /* the slam is down: the rest of the cast goes on alone */
+        j->bg_on = 1; j->bg_tl = GT_S2; j->bg_t = t; j->bg_ev = j->ev;
+        j->bg_x = sx_(s); j->bg_y = sy_(s); j->bg_f = j->dir;
+        end_move(s, j);
+        return;
+    }
     if (air_move(j->move) && t > 6 && !on_air(s)) {        /* landed: cut to the landing */
         if (j->move == GT_AB) { fx_kind(j, GF_SHOCK, sx_(s), sy_(s) - 1, 0.6f, j->dir); camera_shake(1); }
         if (j->move == GT_AA3) data_crash_landing(s, j);
@@ -3047,6 +3063,11 @@ void gml_Object_o_grey_Step_0(CInstance *s, CInstance *o) {
         part(j, PK_PIXEL, x + frand(-12, 12), y - frand(6, 58), frand(-2, 2), frand(-1, 1), 14, frand(1.5f, 3), glitch_col());
     if (src == 10 && g_grey_tick % 23 == 0)                    /* idle: a stray bit now and then */
         part(j, PK_BIT, x + frand(-10, 10), y - frand(20, 50), 0, -0.5f, 40, 1, C_CYAN);
+    if (j->bg_on) {                                            /* Instant Powers: a cast going on without him */
+        int t = ++j->bg_t;
+        run_events(s, j, j->bg_tl, t, &j->bg_ev, j->bg_x, j->bg_y, j->bg_f);
+        if (t >= k_gtl[j->bg_tl].dur) j->bg_on = 0;
+    }
     clones_step(s, j);
     proj_step(s, j);
     spikes_step(s, j);

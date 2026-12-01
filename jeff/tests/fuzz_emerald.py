@@ -1,5 +1,5 @@
 """Emerald Bot Mk-III fuzz under the emulator: four bots (two teams, CPU and human) throwing every move (running
-ones too), both skills, OVERDRIVE (shield double taps) and ORBITAL JUDGMENT at random, with hurts, knockdowns, air flips, broken controller links, bad damage values,
+ones too), both skills (Instant Powers on and off: the beam and drones left to go on alone), OVERDRIVE (shield double taps) and ORBITAL JUDGMENT at random, with hurts, knockdowns, air flips, broken controller links, bad damage values,
 online flips, room changes, destroy + re-create mid-move, and accepted hits (blood, impact frames) every frame.
 Flags invalid memory, runaways, invalid sprite draws, a blend mode left additive, an opponent left held,
 anyone left unhurtable or stuck mid-attack.
@@ -26,6 +26,7 @@ vars_ = alloc(0x40); uc.mem_write(vars_ + 0x14, struct.pack('<i', 0xe41))
 call2('jeff_initllvm', vars_)
 rng = random.Random(int(SEED)); online_t = [0]
 glob.set('game_gm', 1); glob.set('game_freeze', 0)
+call2('jeff_cheats_set', 0, 0, 0x800 if int(SEED) % 2 else 0)   # Instant Powers on in odd seeds (and flipped below)
 match = new_inst(28); match.set('match_over', 0)
 state['cam'] = (100.0, 50.0, 600.0, 300.0)
 FLOOR = 300.0
@@ -74,6 +75,7 @@ for f in range(int(FRAMES)):
     elif r < 0.008: state['test_room'] = rng.choice([0, 3, 92])
     elif r < 0.010: match.set('match_over', 1 - match.get('match_over'))
     elif r < 0.012: call2('jeff_frame')
+    elif r < 0.014: call2('jeff_cheats_set', 0, 0, rng.choice([0, 0x800, 0x801]))   # Instant Powers flipped mid-fight
     for F in fighters:
         ch, ctrl = F['ch'], F['ctrl']
         if rng.random() < 0.008:                                            # hit: a short stun

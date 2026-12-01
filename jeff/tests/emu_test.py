@@ -712,9 +712,12 @@ check(uc.reg_read(UC_ARM64_REG_SP) == sp0 - 0x80 and struct.unpack('<Q', uc.mem_
       "Process's first instruction (str d10, [sp, #-0x80]!) done by the hook")
 check(cheat_word() == 0, 'online: every cheat off')
 call_at(0x3055e50, 0, 0, 0x1ff)
-check(cheat_word() == 0x4, f'online: of the switches only Chicken Characters goes through ({cheat_word():#x})')
+check(cheat_word() == 0x3c, f'online: only the menu switches go through - chickens, money, unlocks, XP ({cheat_word():#x})')
 call_at(0x3055e50, 0, 0, 0x1fb)
-check(cheat_word() == 0, 'online: Chicken Characters off means no chickens')
+check(cheat_word() == 0x38, 'online: Chicken Characters off means no chickens (money, unlocks and XP stay)')
+call_at(0x3055e50, 0, 0, 0x1c3 | 0x800)
+check(cheat_word() == 0 and call('local_mod_cheat', 0x800) == 0,
+      'online: the fight switches (mana, cooldown, HP, immunity, dash, Instant Powers) all stay off')
 call_at(0x3055e50, 0, 0, 0x1ff)
 check(call('local_cheat_enabled', 1) == 0 and call('local_cheat_enabled', 0x40) == 0 and call('local_cheat_enabled', 0x80) == 0,
       'online: mana, HP and immunity stay off for the mod code too')
@@ -2162,18 +2165,28 @@ d0 = [x for x in c if x[0] == 'draw_surface_ext']
 check(len(d0) == 1 and d0[0][1] == sets[0][2] and d0[0][6] == 1.0 and abs(d0[0][4] - 1280 / 120) < 0.01,
       f'the negative shows first, full screen ({d0})')
 dur = imp_field(8)
-seen, alphas, texts = [], [], []
+check(16 <= dur <= 22, f'a plain finisher lasts 16-22 frames at 60 fps, 0.27-0.37 s ({dur})')
+seen, alphas, texts, scales = [], [], [], []
 for t in range(1, dur + 3):
     c = gui()
     ds = [x for x in c if x[0] == 'draw_surface_ext']
-    if ds: seen.append(ds[0][1]); alphas.append(ds[0][6])
+    if ds: seen.append(ds[0][1]); alphas.append(ds[0][6]); scales.append((ds[0][4], ds[0][5]))
     texts += [x[1] for x in c if x[0] == 'text_tf']
+check(scales and all(abs(a - 1280 / 120) < 0.01 and abs(b - 720 / 60) < 0.01 for a, b in scales),
+      'the camera stays put: the whole view at one scale, no close-up or zoom')
 check(imp_state() == 0 and len(seen) == dur - 1 and not app_surf['enabled'] and gpu_depth[0] == 0,
       f'it plays for {dur} frames and ends with application_surface off')
 check(len(set(seen[1:6])) == 2 and alphas[-1] < 0.2 and all(a == 1.0 for a in alphas[:dur - 9]) and
       all(alphas[k] >= alphas[k + 1] for k in range(dur - 9, len(alphas) - 1)),
       'the ink frames alternate, then it fades out')
 check('3 HITS' in texts and 'K.O.' not in texts, 'the combo\'s hit count shows')
+glob.set('deltatime', 2.0)                       # a phone running at 30 fps: the game's own delta time
+land(reeling=False); land(knock=False); land(knock=True, frames=80)
+gui(); gui()
+n30 = 1
+while imp_state() == 3 and n30 < 200: gui(); n30 += 1
+check(imp_state() == 0 and n30 <= imp_field(8) // 2 + 2, f'at 30 fps it lasts the same time: {n30} frames for {imp_field(8)} at 60')
+glob.set('deltatime', 1.0)
 
 hp_before = cpu.get('plr_hp')
 land(reeling=False); land(knock=False); land(knock=True, frames=80)
@@ -3308,6 +3321,135 @@ rv_write(argrv, 1)
 calls.clear()
 call_at(0x11708c0, body.ptr, body.ptr, hit_return, 1, argv)
 check(any(c[0] == 'standard' for c in calls), 'a newly created fighter in that slot starts with the stock combo')
+
+print('[41] Instant Powers (Cheats panel bit 11): a power fires at once, the fighter is free while it goes on')
+glob.set('game_gm', 1); glob.set('game_freeze', 0); call('jeff_frame')
+match.set('match_over', 0)
+for k in [k for k, v in insts.items() if v.obj == 224]:      # the earlier tests' leftover hitboxes
+    by_ptr.pop(insts[k].ptr, None); del insts[k]
+IP = 0x800
+call_at(0x3055e50, 0, 0, IP)
+check(cheat_word() == 0 and call('local_mod_cheat', IP) == 1, 'the switch is the mod\'s own: the Coco word never gets it')
+def ip_set(f, c, nxt, chained, a2, last=3):
+    for k, v in dict(last_action=last, is_attacking=1, is_hurt=0, is_dead=0).items(): c.set(k, v)
+    f.set('combo_next', nxt); f.set('combo_nextcombo', chained); f.arr[('alarm', 2)] = a2
+def ip_step(f):
+    call_at(0x13d1ed4, f.ptr, f.ptr, hit_return, 0, 0)
+    return f.arr.get(('alarm', 2))
+ip_set(body, human, 101, 1, 40)
+check(ip_step(body) == 1, 'a power\'s charge (combo_next 101, chained, alarm[2] 40) is cut to one frame')
+ip_set(body, human, 111, 1, 40)
+check(ip_step(body) == 1, '... the second power\'s too (111)')
+ip_set(body, human, -1, 0, 90)
+check(ip_step(body) == 1, 'once the power is out, the throw pose is cut: the fighter is free the next frame')
+follow = new_inst(224); follow.set('obj_parent', human.id); follow.set('can_follow', 1)
+ip_set(body, human, -1, 0, 90)
+check(ip_step(body) == 90, 'a live hitbox that follows the fighter (a rush, a held beam) is left to play out')
+follow.set('can_follow', 0)
+check(ip_step(body) == 1, 'a hitbox that flies on its own does not hold the fighter')
+by_ptr.pop(follow.ptr, None); del insts[follow.id]
+ip_set(body, human, -1, 0, 30, last=1)
+check(ip_step(body) == 30, 'an ordinary combo (last_action 1) keeps its timing')
+ip_set(body, human, 2, 1, 12, last=1)
+check(ip_step(body) == 12, '... and its chain window')
+ip_set(body, human, 102, 1, 20)
+check(ip_step(body) == 20, 'only the charge before the release is cut: a later step keeps its time')
+ip_set(bot, cpu, 101, 1, 40)
+check(ip_step(bot) == 40, 'a CPU fighter is untouched')
+ip_set(body, human, 101, 1, 40); human.set('is_hurt', 1)
+check(ip_step(body) == 40, 'a hurt fighter is untouched')
+human.set('is_hurt', 0)
+glob.set('game_gm', 2); call('jeff_frame')
+ip_set(body, human, 101, 1, 40)
+check(ip_step(body) == 40, 'online: off')
+glob.set('game_gm', 1); call('jeff_frame')
+call_at(0x3055e50, 0, 0, 0)
+ip_set(body, human, 101, 1, 40)
+check(ip_step(body) == 40, 'switched off: the stock timing')
+call_at(0x3055e50, 0, 0, IP)
+ours = new_inst(690); ours.set('parent', human.id)
+ip_set(ours, human, 101, 1, 40)
+check(ip_step(ours) == 40, 'our own fighters are left to their own code (below)')
+by_ptr.pop(ours.ptr, None); del insts[ours.id]
+human.set('is_attacking', 0); human.set('last_action', 0)
+
+def run_free(start, frames, ctl, fighter, alarm3, alarm2, step, draws=()):
+    """one power from the button: the frame the fighter is free, and the hitboxes made before / after that"""
+    calls.clear(); first = next_id[0]
+    fighter.set('combo_next', start); fighter.arr[('alarm', 2)] = -1
+    call(alarm3, fighter.ptr, fighter.ptr)
+    free_t, free_id = None, None
+    for t in range(frames):
+        a2 = fighter.arr.get(('alarm', 2), -1)
+        if a2 is not None and a2 > 0:
+            a2 -= 1; fighter.arr[('alarm', 2)] = a2
+            if a2 == 0:
+                fighter.arr[('alarm', 2)] = -1
+                call(alarm2, fighter.ptr, fighter.ptr)
+        call(step, fighter.ptr, fighter.ptr)
+        for d in draws: call(d, fighter.ptr, fighter.ptr)
+        if free_t is None and ctl.get('is_attacking') == 0: free_t, free_id = t, next_id[0]
+    hb = [insts[k] for k in sorted(insts) if k >= first and insts[k].obj == 224]
+    after = [h for h in hb if free_id is not None and h.id >= free_id]
+    return free_t, hb, after
+
+# Jeff (blue or red, whichever he is in now)
+for k, v in dict(plr_controller=1, is_hurt=0, is_fallen=0, is_dead=0, is_attacking=0, key_defend=0, keyp_special=0,
+                 plr_energy=100, can_move=1, can_attack=1).items(): ctrl.set(k, v)
+jeff.set('x', 400); jeff.set('y', 300); jeff.set('image_xscale', 1); enemy.set('x', 520); ectrl.set('plr_hp', 1900)
+for step in (100, 110):
+    free_t, hb, after = run_free(step, 110, ctrl, jeff, 'gml_Object_o_jeff_Alarm_3', 'gml_Object_o_jeff_Alarm_2',
+                                 'gml_Object_o_jeff_Step_0', ('gml_Object_o_jeff_Draw_0',))
+    check(free_t is not None and free_t <= 2 and len(hb) >= 2, f'Jeff power {step}: free after {free_t} frames, {len(hb)} hits ({len(after)} after he is free)')
+check(not any(c[0] == 'BAD_SPRITE_DRAW' for c in calls), 'Jeff: no invalid sprite draws')
+
+# Scyther: Event Horizon pulls on its own; the rift fires its lance on its own
+for k, v in dict(plr_controller=1, is_hurt=0, is_fallen=0, is_dead=0, is_attacking=0, key_defend=0, keyp_special=0,
+                 plr_energy=100, can_move=1, can_attack=1).items(): sc_ctrl.set(k, v)
+scy.set('x', 400); scy.set('y', 300); scy.set('image_xscale', 1); foe.set('x', 470); sc_ectrl.set('plr_hp', 1900)
+SCY_DRAW = ('gml_Object_o_scyther_Draw_72', 'gml_Object_o_scyther_Draw_0', 'gml_Object_o_scyther_Draw_64')
+free_t, hb, after = run_free(100, 100, sc_ctrl, scy, 'gml_Object_o_scyther_Alarm_3', 'gml_Object_o_scyther_Alarm_2',
+                             'gml_Object_o_scyther_Step_0', SCY_DRAW)
+check(free_t is not None and free_t <= 2 and len(after) >= 3, f'Scyther Event Horizon: free after {free_t} frames; the hole hits {len(after)} times on its own')
+free_t, hb, after = run_free(110, 100, sc_ctrl, scy, 'gml_Object_o_scyther_Alarm_3', 'gml_Object_o_scyther_Alarm_2',
+                             'gml_Object_o_scyther_Step_0', SCY_DRAW)
+check(free_t is not None and free_t <= 2 and len(after) >= 8, f'Scyther Void Lance: free after {free_t} frames; the rift fires the lance by itself ({len(after)} hits)')
+check(not any(c[0] == 'BAD_SPRITE_DRAW' for c in calls), 'Scyther: no invalid sprite draws')
+
+# Grey: the axe swing comes at once; Element Overload's cast goes on without him
+gr_ctrl = new_inst(431)
+for k, v in dict(plr_team=1, plr_dmg=47, plr_energy=100, plr_maxenergy=100, plr_controller=1, is_hurt=0, is_fallen=0,
+                 is_dead=0, is_onair=0, is_charging=0, is_running=0, is_attacking=0, key_defend=0, keyp_special=0,
+                 can_move=1, can_attack=1).items(): gr_ctrl.set(k, v)
+grey = new_inst(687); grey.set('x', 400); grey.set('y', 300); grey.set('image_xscale', 1); grey.set('image_alpha', 1)
+call('gml_Object_o_grey_Create_0', grey.ptr, grey.ptr)
+grey.set('parent', gr_ctrl.id)
+call('gml_Object_o_grey_Alarm_0', grey.ptr, grey.ptr)
+gfoe.set('x', 460); g_ectrl.set('plr_hp', 1900)
+free_t, hb, after = run_free(100, 60, gr_ctrl, grey, 'gml_Object_o_grey_Alarm_3', 'gml_Object_o_grey_Alarm_2',
+                             'gml_Object_o_grey_Step_0', ('gml_Object_o_grey_Draw_0',))
+check(free_t is not None and free_t <= 16 and len(hb) >= 1,
+      f'Grey Glitch Axe: no wind-up - the swing and its hit-stop, then free after {free_t} frames (56 without; {len(hb)} hit)')
+free_t, hb, after = run_free(110, 90, gr_ctrl, grey, 'gml_Object_o_grey_Alarm_3', 'gml_Object_o_grey_Alarm_2',
+                             'gml_Object_o_grey_Step_0', ('gml_Object_o_grey_Draw_0',))
+check(free_t is not None and free_t <= 3 and len(after) >= 4, f'Grey Element Overload: free after {free_t} frames; the cast lands {len(after)} hits without him')
+check(not any(c[0] in GBAD for c in calls), 'Grey: no invalid draws')
+
+# Emerald Bot: the rail beam it fired and the drones it sent out go on while it moves
+em_reset(foe_x=3300)
+free_t, hb, after = run_free(100, 60, em_ctrl, em, 'emerald_alarm3', 'emerald_alarm2', 'emerald_step', ('emerald_draw',))
+beam = [c for c in calls if c[0] == 'draw' and em_name(c[1]) == 'emerald_fx_rail_body.png']
+check(free_t is not None and free_t <= 2 and len(hb) == 5 and len(after) >= 4,
+      f'Rail Cannon: fires at once, free after {free_t} frames, the beam lands {len(hb)} hits ({len(after)} after)')
+check(len(beam) >= 100, f'the beam stays drawn where it was fired ({len(beam)} segments)')
+em_reset(foe_x=3150)
+free_t, hb, after = run_free(110, 120, em_ctrl, em, 'emerald_alarm3', 'emerald_alarm2', 'emerald_step', ('emerald_draw',))
+bolts = [h for h in hb if h.get('sprite_index') == 658 and not is_support(h)]
+emp = [h for h in hb if h.get('sprite_index') == 660]
+check(free_t is not None and free_t <= 2 and len(bolts) == 6 and len(emp) == 1,
+      f'Drone Swarm: free after {free_t} frames; the drones still fire 6 bolts ({len(bolts)}) and the EMP goes off ({len(emp)})')
+check(no_bad_draws(), 'Emerald: no invalid sprite draws')
+call_at(0x3055e50, 0, 0, 0)
 
 print('\nRESULT:', 'ALL PASSED' if not fails else f'{len(fails)} FAILED')
 sys.exit(1 if fails else 0)

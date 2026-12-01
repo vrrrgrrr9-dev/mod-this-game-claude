@@ -15,6 +15,43 @@ Scratch root: `S=/tmp/claude-0/-home-user-mod-this-game-claude/51a3ce15-244d-502
 - Run python art/move scripts WITHOUT `-I` (they import sibling modules): `$S/venv/bin/python art/grey/moves.py <out.h>`.
 - Deliverables go in `$S/deliver`. Last shipped: `WOTU_COCO69_Jeff_Scyther_Grey_v10.apk`.
 
+## v25 (comment requests: Instant Powers, unlocks online, impact frames) — BUILT
+User sent YouTube comments ("See? Please do their requests"), then: "Follow what the comments say (not the
+100 something one though)" -> skip wendyarroyo292's Hakai / "poder al 100" / items request.
+- Instant Powers (PedroEmanuel-b7f: "cancel power animations"): Cheats panel bit 11 (an ON bit, default off).
+  Native: `g_mod_cheats` / `local_mod_cheat()` in hooks.c (jeff_cheats_set stores mask & MOD_CHEAT_BITS; never the
+  Coco word). Stock + Creator (combat.c `instant_powers_step`, after stock_plr_step in combat_plr_step, local human
+  only): stock power flow (decompiled: Alarm_3 sets parent.is_attacking + script_execute(combos, combo_next);
+  Alarm_2 = scr_alarm2_combo @0x1125e04: chained & combo_next>0 -> next step; combo_next == -1 -> parent
+  is_attacking/is_airattacking off; else penalty + -1). scr_plr_step's skill input sets parent.last_action = 3,
+  combo_next 100/110, alarm[3] 1. With the switch: last_action 3 + is_attacking + alarm[2] > 1 -> chained 101/111
+  (the charge) or -1 unchained (the throw pose) -> alarm[2] = 1, unless a live o_mask_hit (224) of the controller
+  has can_follow (o_mask_hit Step destroys followers when obj_parent.is_attacking goes off: rushes / held beams
+  play out). Skill objects (o_skill_*) never read is_attacking (GOT scan $S/ip/gotrefs.py). Objects 685..690
+  skipped there; each fighter asks `instant_powers(s)` at skill start:
+  Jeff: skill1 t=13 -> portals, release (meteor spawns moved into meteors_step keyed by portals_t: pt 5..49, pt%4==1,
+  k=((pt+13)/4)%3 - identical timing; spawn while MOVE_SKILL1 or shower_free); skill2 t=9 -> hole, bh_auto detonates
+  at bh_t 42 (bh_dir stored); rskill1 t=17 -> wave; rskill2 t=11 -> blast + all 3 rings. `instant_release`.
+  Scyther: skill1 t=19 -> bh, end_move; skill2 t=7 -> eye, eye_auto: lance_step fires `lance_fire` at eye_t 16.
+  Grey: `instant_start(s, j, t)` (mx_prev sampled); S1 from t 12, end at 20; S2 from t 9, at 10 the timeline is
+  detached into bg_on/bg_tl/bg_t/bg_ev/bg_x/bg_y/bg_f (run_events each step before clones_step; no hitstop since
+  j->move != tl). Emerald: rail t=RAIL_FIRE-1, at RAIL_FIRE -> fb_* (fixed muzzle) + `rail_beam` / `rail_beam_draw`
+  shared with the attached beam; drones -> dr_free / dr_ft (from 6) / dr_dir, `drones_logic(s, b, t, d)` shared with
+  drones_step; support_fire waits while dr_free.
+- Online cheats (MigueldaCunha: "cheats in the online mod don't work"): fight cheats stay off online (as declined
+  before: cheating on real players + rollback desync). ONLINE_SWITCHES 0x4 -> 0x3c: money (3), unlocks (4), XP (5)
+  pass online too. Bits 3-5 are read only at 0x3001a00 (save writer), 0x30025b0-0x3002970 (menu draws),
+  0x3043460 (shop / Creator item owned), 0x3043800 (adventure title), 0x3044a70 (scr_menu_get_char)
+  ($S/ip/cheatbits.py).
+- Impact frames (BoristheGOAT24: no camera focus, ~0.5 s shorter): zoom 1 (whole view, cx/cy centre), no push-in or
+  zoom-out; dur 14 + 8*power (+10 KO) in 60-fps frames, advanced by global.deltatime (gen_engine VAR `deltatime`;
+  1 at 60 fps, 2 at 30; clamped .25..3); FADE_FRAMES 6. `tf` is the LAST Impact field (emu_test reads offsets).
+- Cheats panel (ModSettings.java): sections Effects {9,10} / Fight cheats {0,1,11,6,7,8} / Unlocks {2,4,3,5}; grid
+  2 per row in landscape. Bits unchanged. classes5.dex rebuilt ($S/jbuild25).
+- Tests: emu_test [3c] online mask, [34c] fixed scale + 30 fps duration, [41] Instant Powers (stock/Creator path +
+  every added fighter). fuzz_emerald flips the switch; $S/tools2/fuzz25.py = fuzz.py with human plr_controller 1 +
+  the switch + online flips.
+
 ## v24 (Emerald Bot effects) — BUILT
 User: "Add more effects to emerald bot".
 - Art: fx `pixel` (4x4, origin 0,2: strokes / sparks / lightning are stretched + rotated from it), `puff` (smoke /
@@ -410,6 +447,7 @@ local-only (`jeff_frame` in `src/hooks.c` forces the cheat word to 0 when `globa
 
 ## Constraints (still in effect)
 - Jeff/Scyther/Grey are OFFLINE-ONLY in character select (online play unchanged). Keep it that way.
-- Cheats: local-only. Do not add an online unlock.
+- Fight cheats: local-only (mana, cooldown, HP / one-tap, immunity, dash & jump, Instant Powers); do not add an
+  online unlock. The unlock switches (chickens, money, unlocks, XP) pass online since v25 (menus/shop/save only).
 - Same signing key / package / version (installs as an update; checked by the build).
 - No model identifiers in commits/code. Don't commit secrets. User email is private.

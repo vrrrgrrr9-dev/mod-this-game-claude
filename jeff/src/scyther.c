@@ -29,6 +29,7 @@
 #include "blink.h"
 #include "scyther_assets.h"
 #include "stage_decor.h"
+bool instant_powers(CInstance *fighter);   /* combat.c: the Cheats panel's Instant Powers, for this fighter */
 
 #define SCY_CHAR_ID   1006
 #define OBJ_SCYTHER   686
@@ -133,6 +134,8 @@ typedef struct {
     /* the void stage after SINGULARITY */
     int void_on, void_t, void_hidden, void_drawn; float ground_y;
     int aura_t, fail_t;
+    /* Instant Powers (Cheats panel): the power comes out at once and goes on by itself */
+    int instant, eye_auto; float eye_dir;
 } Scy;
 
 static Scy g_scy[4];
@@ -1269,6 +1272,8 @@ void gml_Object_o_scyther_Alarm_2(CInstance *s, CInstance *o) {
 /* ------------------------------------------------------------------------------------------ */
 static void start_skill1(CInstance *s, Scy *j) {
     j->move = MV_SKILL1; j->t = 0; j->dir = facing(s); j->dur = 40; j->wmode = W_META;
+    j->instant = instant_powers(s);
+    if (j->instant) j->t = 19;                         /* the hole opens next frame */
     iset(s, &g_VAR_combo_next, -1);
     bset_i(s, &g_VAR_alarm, 2, 40);
     show(s, j, SC_CAST1, 0);
@@ -1288,6 +1293,7 @@ static void skill1_step(CInstance *s, Scy *j) {
         ring(j, j->bh_x, j->bh_y + 38, 10, 80, 0.24f, 4.0f, 24, C_VIOLET, 0.9f, 0);
         play_c(s, SCS_BH, 1.0); play(s, SND_MAGIC3, 0.7);
         camera_shake(2);
+        if (j->instant) { j->instant = 0; end_move(s, j); return; }   /* it pulls by itself */
     }
     if (t > j->dur) end_move(s, j);
 }
@@ -1347,8 +1353,18 @@ static void blackhole_step(CInstance *s, Scy *j) {
 /* ------------------------------------------------------------------------------------------ */
 /* skill 2 - Void Lance                                                                        */
 /* ------------------------------------------------------------------------------------------ */
+static void lance_fire(CInstance *s, Scy *j) {
+    j->eye_auto = 0;
+    j->beam_on = 1; j->beam_t = 0; j->beam_len = 0; j->beam_dir = j->eye_dir;
+    j->beam_x = j->eye_x; j->beam_y = j->eye_y;
+    ring(j, j->eye_x + j->eye_dir * 10, j->eye_y, 6, 30, 0.34f, 3.0f, 16, C_VIOLET, 1.0f, 1);
+    play_c(s, SCS_BEAM, 1.0);
+    camera_shake(2);
+}
 static void start_skill2(CInstance *s, Scy *j) {
     j->move = MV_SKILL2; j->t = 0; j->dir = facing(s); j->dur = 56; j->wmode = W_META;
+    j->instant = instant_powers(s);
+    if (j->instant) j->t = 7;                          /* the rift opens next frame */
     iset(s, &g_VAR_combo_next, -1);
     bset_i(s, &g_VAR_alarm, 2, 56);
     show(s, j, SC_CAST2, 0);
@@ -1361,21 +1377,17 @@ static void skill2_step(CInstance *s, Scy *j) {
     show(s, j, SC_CAST2, (float)f);
     stop(s);
     if (t == 8) {
-        j->eye_on = 1; j->eye_t = 0;
+        j->eye_on = 1; j->eye_t = 0; j->eye_dir = j->dir; j->eye_auto = 0;
         j->eye_x = sx_(s) + j->dir * 40; j->eye_y = sy_(s) - 38;
         rift_at(j, j->eye_x, j->eye_y, 90, 0.42f, 1, 66);
         play_c(s, SCS_RIP, 0.85);
+        if (j->instant) { j->instant = 0; j->eye_auto = 1; end_move(s, j); return; }   /* it fires by itself */
     }
-    if (t == 24) {
-        j->beam_on = 1; j->beam_t = 0; j->beam_len = 0; j->beam_dir = j->dir;
-        j->beam_x = j->eye_x; j->beam_y = j->eye_y;
-        ring(j, j->eye_x + j->dir * 10, j->eye_y, 6, 30, 0.34f, 3.0f, 16, C_VIOLET, 1.0f, 1);
-        play_c(s, SCS_BEAM, 1.0);
-        camera_shake(2);
-    }
+    if (t == 24) lance_fire(s, j);
     if (t > j->dur) end_move(s, j);
 }
 static void lance_step(CInstance *s, Scy *j) {
+    if (j->eye_auto && j->eye_on && j->eye_t == 16) lance_fire(s, j);   /* when he would have fired it */
     if (j->eye_on && ++j->eye_t > 68) j->eye_on = 0;
     if (!j->beam_on) return;
     int t = ++j->beam_t;

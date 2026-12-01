@@ -1,5 +1,47 @@
 # Jeff, Black Holing Scyther and Grey — new fighters for the WOTU Coco mod
 
+## v25 Instant Powers, unlocks online, shorter impact frames
+
+Requests from the comments on the impact-frame video:
+
+- **New cheat: Instant Powers** (Cheats panel, off by default, local fights only). A power comes out
+  within a couple of frames of the button, with no charge-up, and you can move and attack again
+  right away while the power keeps going on its own.
+  - **Stock characters and Creator characters:** the charge is cut to one frame, and so is the pose
+    held after the throw. Projectiles and balls fly on their own. Moves that stay attached to the
+    character (a rush, or a beam held in the hands) still play out in full, because those hitboxes
+    vanish the moment the character stops attacking. Only the charge before the release is
+    skipped; a multi-step power's later steps keep their timing.
+  - **Jeff:** Meteor Shower's portals keep raining meteors without him. The Abyss Palm black hole
+    goes off by itself when his punch would have landed. Solar Flare's wave and Corona's blast come
+    out at once.
+  - **Black Holing Scyther:** Event Horizon's black hole pulls on its own. The Void Lance rift
+    fires its beam by itself once it has charged.
+  - **Grey:** the Glitch Axe skips its wind-up and he is free right after the swing (about a quarter
+    of a second instead of almost a second). Element Overload slams down, and the ice, the fire
+    pillar and the spear rain carry on without him.
+  - **Emerald Bot:** the RAIL CANNON fires at once and the beam stays where it was fired. The
+    DRONE SWARM drones fly, shoot and set off the EMP while the bot moves.
+  - Not changed: the zombies' powers (they are quick bites), and the cinematic specials.
+- **Unlock switches work online:** Everything Unlocked, Infinite Money and Infinite XP now work in
+  online and LAN play, like Chicken Characters already did. The game only reads them in menus, the
+  shop and the save, never during a fight, so both phones still run the same fight.
+- **Fight cheats stay off online** (Infinite Mana, No Skill Cooldown, Infinite HP & One-Tap KO,
+  Absolute Immunity, Infinite Dash & Jump, Instant Powers). Online play is rollback netcode: each
+  phone runs the whole fight from both players' button presses. A cheat that only one phone applies
+  makes the two phones show different fights, and against a real player it would be cheating.
+- **Impact frames:**
+  - The camera no longer zooms in on the fighters. The picture shows the whole view, with a small
+    shake, then fades out.
+  - They are shorter: 0.27-0.37 s, or 0.53 s for a KO.
+  - Their length is now measured in real time, using the game's own delta time. Before, it was
+    counted in frames, so a phone running at 30 fps showed them twice as long (up to 1.5 s for a KO).
+- **Cheats panel:** grouped into **Effects** (Blood, Impact Frames) at the top, **Fight cheats**
+  (local fights) and **Unlocks** (online too). Saved settings carry over.
+
+The Java side changed: build `classes5.dex` with `jeff/build/build_android.py` and pass it as
+`classes5.dex=`.
+
 ## v24 Emerald Bot effects
 
 A full effects pass on Emerald Bot:

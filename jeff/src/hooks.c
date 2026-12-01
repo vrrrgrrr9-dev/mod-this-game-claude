@@ -350,7 +350,7 @@ void jeff_charsel_ext(CInstance *s) {
 }
 
 /* ---------------------------------------------------------------------------------------------
- * Cheats: local fights only.
+ * Cheats: the fight cheats work in local fights only; the unlock / progression ones online too (v25).
  *
  * The Coco build's Cheats dialog (Java, com.coco.transfer.ModSettings) has nine switches: Infinite
  * Mana, No Skill Cooldown, Chicken Characters, Infinite Money, Everything Unlocked, Infinite XP,
@@ -358,12 +358,18 @@ void jeff_charsel_ext(CInstance *s) {
  * in the mod's data (0x3060000, default 0x1f), written only by the JNI method
  * TransferBridge.nativeSetCheats and read by every cheat in the mod's native code.
  *
- * We keep the player's choice ourselves and make the word the game reads 0 while in online / LAN
- * play (global.game_gm == 2), and the choice otherwise - except Chicken Characters (bit 2), which
- * passes online as the player set it. The Coco code reads that bit only for the select list and the
- * chickens' unlocked flags, never in a fight, so it changes nothing in a match between two phones
- * that both have the Coco mod (they are the only ones that can load a chicken: an opponent without
- * the mod can crash, which is why their cards say MOD ONLY online - namecards.c):
+ * We keep the player's choice ourselves. While in online / LAN play (global.game_gm == 2) the word
+ * the game reads keeps only the switches that never touch a fight: Chicken Characters (bit 2),
+ * Infinite Money (3), Everything Unlocked (4) and Infinite XP (5). The Coco code reads bit 2 only for
+ * the select list and the chickens' unlocked flags (an opponent without the mod can crash on a chicken,
+ * which is why their cards say MOD ONLY online - namecards.c); bits 3-5 only in the save writer for
+ * player_money / player_level (0x3001a00), the shop / stats / items-unlocked menus (0x30025b0-0x3002970),
+ * the owned check of the shop and Creator items (0x3043460), the adventure title (0x3043800) and
+ * scr_menu_get_char's unlocked flags (0x3044a70). Online is rollback netcode - each phone runs the whole
+ * fight from both players' inputs - so these change nothing the two phones compute. The fight switches
+ * (mana, cooldown, HP / one-tap KO, immunity, dash & jump, and our Instant Powers) stay 0 online: they
+ * would be cheating against real players, and one phone applying them makes the two phones disagree.
+ * In short:
  *  - nativeSetCheats (0x3055e50) branches to jeff_cheats_set. It runs on the Android UI thread, so
  *    it touches no game state: it stores the choice and applies it unless the game thread last saw
  *    online mode;
@@ -373,7 +379,8 @@ void jeff_charsel_ext(CInstance *s) {
  *    the settings menu stays: switches flipped there apply in local fights.
  * ------------------------------------------------------------------------------------------- */
 #define CHEAT_BITS 0x1ffu                    /* the nine switches (nativeSetCheats masks the same) */
-#define ONLINE_SWITCHES (1u << 2)            /* Chicken Characters: which fighters can be picked, nothing else */
+#define ONLINE_SWITCHES 0x3cu                /* Chicken Characters, Infinite Money, Everything Unlocked, Infinite XP:
+                                                menus, the shop and the save - never the fight */
 #define COCO_CHEATS_DEFAULT 0x1fu            /* the word's value in the Coco build (checked by elfpatch) */
 extern unsigned coco_cheat_word;             /* jeff.ld: the mod's cheat word */
 static unsigned g_cheats_user = COCO_CHEATS_DEFAULT;   /* what the player picked */
@@ -392,12 +399,21 @@ bool local_fx_enabled(unsigned off_bit) {
     return !online_mode() && (__atomic_load_n(&g_fx_off, __ATOMIC_ACQUIRE) & off_bit) == 0;
 }
 
+/* The mod's own cheats after those: Instant Powers (bit 11), set when switched ON (off by default).
+   Like the Coco ones they do nothing online (combat.c also checks for a local fight). */
+#define MOD_CHEAT_BITS MOD_CHEAT_INSTANT_POWERS
+static unsigned g_mod_cheats;
+bool local_mod_cheat(unsigned bit) {
+    return !online_mode() && (__atomic_load_n(&g_mod_cheats, __ATOMIC_ACQUIRE) & bit) != 0;
+}
+
 static void cheats_put(unsigned v) { __atomic_store_n(&coco_cheat_word, v, __ATOMIC_RELEASE); }
 
 /* JNI: void TransferBridge.nativeSetCheats(int) - the dialog's switches */
 void jeff_cheats_set(void *env, void *cls, int mask) {
     (void)env; (void)cls;
     __atomic_store_n(&g_fx_off, (unsigned)mask & FX_BITS, __ATOMIC_RELEASE);
+    __atomic_store_n(&g_mod_cheats, (unsigned)mask & MOD_CHEAT_BITS, __ATOMIC_RELEASE);
     unsigned m = (unsigned)mask & CHEAT_BITS;
     __atomic_store_n(&g_cheats_user, m, __ATOMIC_RELEASE);
     cheats_put(__atomic_load_n(&g_cheats_online, __ATOMIC_ACQUIRE) ? (m & ONLINE_SWITCHES) : m);

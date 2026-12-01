@@ -32,6 +32,7 @@
  */
 #include "mod_audio.h"
 #include "jeff_assets.h"
+bool instant_powers(CInstance *fighter);   /* combat.c: the Cheats panel's Instant Powers, for this fighter */
 
 #define JEFF_CHAR_ID   1005
 #define OBJ_JEFF       685
@@ -123,6 +124,8 @@ typedef struct {
     int cin; int cin_spr; float cin_img, cin_vk; int cin_done;
     /* red skills */
     int wave_on, wave_t, wave_hits; float wave_x, wave_y, wave_dir;
+    /* Instant Powers (Cheats panel): the power comes out at once and goes on by itself */
+    int instant, shower_free, bh_auto; float met_dir, bh_dir;
 } Jeff;
 
 static Jeff g_jeff[8];
@@ -631,8 +634,16 @@ static void flurry_step(CInstance *s, Jeff *j) {
 /* ------------------------------------------------------------------------------------------ */
 /* skill 1 - Meteor Shower: black holes open in the sky and rain flaming meteors              */
 /* ------------------------------------------------------------------------------------------ */
+/* Instant Powers: the power is out - he is free; what it left goes on by itself */
+static void instant_release(CInstance *s, Jeff *j) {
+    j->move = MOVE_NONE; j->instant = 0;
+    bset(s, &g_VAR_image_speed, 0.3);
+    bset_i(s, &g_VAR_alarm, 2, 1);                     /* Alarm_2 ends is_attacking */
+}
 static void start_skill1(CInstance *s, Jeff *j) {
     j->move = MOVE_SKILL1; j->t = 0; j->dir = facing(s); j->ground_y = sy_(s);
+    j->instant = instant_powers(s); j->shower_free = 0;
+    if (j->instant) j->t = 13;                         /* the portals open next frame */
     iset(s, &g_VAR_combo_next, -1);
     bset_i(s, &g_VAR_alarm, 2, 72);
     show(s, A_METEOR, 0);
@@ -646,25 +657,29 @@ static void skill1_step(CInstance *s, Jeff *j) {
     if (t == 14) {
         float x = sx_(s), y = sy_(s);
         for (int k = 0; k < 3; k++) { j->portal_x[k] = x + j->dir * (70 + 85 * k); j->portal_y[k] = y - 150 - 14 * (k % 2); }
-        j->portals_on = 1; j->portals_t = 0;
+        j->portals_on = 1; j->portals_t = 0; j->met_dir = j->dir;
         play_custom(s, S_HOLE, 1.25);
         camera_shake(1);
-    }
-    if (t >= 18 && t <= 62 && t % 4 == 2) {
-        int k = (t / 4) % 3;
-        for (int i = 0; i < N_MET; i++) if (!j->met[i].on) {
-            Meteor *m = &j->met[i];
-            m->on = 1; m->t = 0;
-            m->x = j->portal_x[k] + frand(-18, 18); m->y = j->portal_y[k] + 6;
-            m->vx = j->dir * frand(1.8f, 3.6f); m->vy = frand(4.5f, 6.0f);
-            break;
-        }
-        if (t % 12 == 2) play(s, SND_WOOSH3, 0.7);
+        if (j->instant) { j->shower_free = 1; instant_release(s, j); return; }
     }
     if (t >= 72) { j->move = MOVE_NONE; bset(s, &g_VAR_image_speed, 0.3); }
 }
 static void meteors_step(CInstance *s, Jeff *j) {
     if (j->portals_on && ++j->portals_t > 72) j->portals_on = 0;
+    /* the shower: while he holds the cast (skill frames 18..62), or on its own (Instant Powers) */
+    int pt = j->portals_t;
+    if (j->portals_on && ((j->move == MOVE_SKILL1 && parent_ok(s)) || j->shower_free) && pt >= 5 && pt <= 49 && pt % 4 == 1) {
+        int k = ((pt + 13) / 4) % 3;
+        for (int i = 0; i < N_MET; i++) if (!j->met[i].on) {
+            Meteor *m = &j->met[i];
+            m->on = 1; m->t = 0;
+            m->x = j->portal_x[k] + frand(-18, 18); m->y = j->portal_y[k] + 6;
+            m->vx = j->met_dir * frand(1.8f, 3.6f); m->vy = frand(4.5f, 6.0f);
+            break;
+        }
+        if (pt % 12 == 1) play(s, SND_WOOSH3, 0.7);
+    }
+    if (!j->portals_on) j->shower_free = 0;
     for (int i = 0; i < N_MET; i++) {
         Meteor *m = &j->met[i];
         if (!m->on) continue;
@@ -688,6 +703,8 @@ static void meteors_step(CInstance *s, Jeff *j) {
 /* ------------------------------------------------------------------------------------------ */
 static void start_skill2(CInstance *s, Jeff *j) {
     j->move = MOVE_SKILL2; j->t = 0; j->dir = facing(s);
+    j->instant = instant_powers(s);
+    if (j->instant) j->t = 9;                          /* the hole opens next frame */
     iset(s, &g_VAR_combo_next, -1);
     bset_i(s, &g_VAR_alarm, 2, 70);
     show(s, A_ABYSS, 0);
@@ -696,11 +713,11 @@ static void start_skill2(CInstance *s, Jeff *j) {
 }
 static void hole_detonate(CInstance *s, Jeff *j) {
     if (parent_ok(s)) {
-        Hit h = { pget(s, &g_VAR_plr_dmg) * 1.5, j->dir * 9.0, -8.0, 30, 7, 2.0, 2.0, SPR_MASK64, 1, 1, 1, 1, SPR_HIT_3, C_FLAME, 2 };
+        Hit h = { pget(s, &g_VAR_plr_dmg) * 1.5, j->bh_dir * 9.0, -8.0, 30, 7, 2.0, 2.0, SPR_MASK64, 1, 1, 1, 1, SPR_HIT_3, C_FLAME, 2 };
         spawn_hit(s, j->bh_x, j->bh_y, &h);
     }
     fx_at(j, A_JF_BURST, j->bh_x, j->bh_y, 1.3f, 1.3f, 0, 2, 0);
-    j->bh_on = 0;
+    j->bh_on = 0; j->bh_auto = 0;
     camera_shake(4);
     play(s, SND_DARKEXPLOSION, 1.0);
 }
@@ -709,10 +726,11 @@ static void skill2_step(CInstance *s, Jeff *j) {
     show(s, A_ABYSS, (float)(t < 8 ? 0 : t < 50 ? 1 + ((t / 4) % 2) : 3));
     bset(s, &g_VAR_hspeed, (t >= 50 && t < 54) ? j->dir * 3.5 : 0);
     if (t == 10) {
-        j->bh_on = 1; j->bh_t = 0;
+        j->bh_on = 1; j->bh_t = 0; j->bh_dir = j->dir; j->bh_auto = 0;
         j->bh_x = sx_(s) + j->dir * 74; j->bh_y = sy_(s) - 34;
         play_custom(s, S_HOLE, 1.0);
         camera_shake(2);
+        if (j->instant) { j->bh_auto = 1; instant_release(s, j); return; }   /* it goes off by itself */
     }
     if (t == 52 && j->bh_on) hole_detonate(s, j);
     if (t >= 70) { j->move = MOVE_NONE; bset(s, &g_VAR_image_speed, 0.3); }
@@ -753,6 +771,7 @@ static void pull_toward(CInstance *s, float hx, float hy) {
 }
 static void hole_step(CInstance *s, Jeff *j) {
     if (!j->bh_on) return;
+    if (j->bh_auto && j->bh_t >= 42) { hole_detonate(s, j); return; }   /* when his punch would have landed */
     int t = ++j->bh_t;
     if (parent_ok(s)) {
         pull_toward(s, j->bh_x, j->bh_y);
@@ -914,6 +933,8 @@ static int red_combo(CInstance *s, CInstance *o, Jeff *j, int step, double dmg) 
 /* red skill 1 - Solar Flare: the sword sends a crescent of sun fire across the screen */
 static void start_rskill1(CInstance *s, Jeff *j) {
     j->move = MOVE_RSKILL1; j->t = 0; j->dir = facing(s);
+    j->instant = instant_powers(s);
+    if (j->instant) j->t = 17;                         /* the flare leaves next frame */
     iset(s, &g_VAR_combo_next, -1);
     bset_i(s, &g_VAR_alarm, 2, 48);
     show(s, A_METEOR, 1);
@@ -929,6 +950,7 @@ static void rskill1_step(CInstance *s, Jeff *j) {
         j->wave_x = sx_(s) + j->dir * 30; j->wave_y = sy_(s) - 34;
         play_custom(s, S_FLAME, 0.8);
         camera_shake(1);
+        if (j->instant) { instant_release(s, j); return; }
     }
     if (t >= 48) { j->move = MOVE_NONE; bset(s, &g_VAR_image_speed, 0.3); }
 }
@@ -946,6 +968,8 @@ static void wave_step(CInstance *s, Jeff *j) {
 /* red skill 2 - Corona: the sun on his shield flares and blasts everything around him away */
 static void start_rskill2(CInstance *s, Jeff *j) {
     j->move = MOVE_RSKILL2; j->t = 0; j->dir = facing(s);
+    j->instant = instant_powers(s);
+    if (j->instant) j->t = 11;                         /* the blast next frame */
     iset(s, &g_VAR_combo_next, -1);
     bset_i(s, &g_VAR_alarm, 2, 46);
     show(s, A_ABYSS, 0);
@@ -969,6 +993,12 @@ static void rskill2_step(CInstance *s, Jeff *j) {
         play(s, SND_EXPLOSION_MEGA, 1.2);
     }
     if (t == 12 || t == 16 || t == 20) fx_tint(j, A_CIN_RING, x, y, 0.6f + (t - 12) * 0.08f, 0.6f, 2, C_SUN);
+    if (t == 12 && j->instant) {                       /* all three rings at once, and he is free */
+        fx_tint(j, A_CIN_RING, x, y, 0.92f, 0.6f, 2, C_SUN);
+        fx_tint(j, A_CIN_RING, x, y, 1.24f, 0.6f, 2, C_SUN);
+        instant_release(s, j);
+        return;
+    }
     if (t >= 46) { j->move = MOVE_NONE; bset(s, &g_VAR_image_speed, 0.3); }
 }
 

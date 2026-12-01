@@ -15,13 +15,14 @@
  *   the next frame: that frame is copied, shrunk to the camera's size (at most 640 x 360), and the attacker
  *     and the victim are drawn again on their own (their own Draw events, through the camera) for their
  *     exact silhouettes; application_surface goes back to how it was. impact_art.c turns the three pictures
- *     into a negative and two "ink" frames: a close-up on the impact (1.7-2.3x), focus lines thrown the way
- *     the victim flies, a burst in the attacker's hit colour, the victim lit and the attacker in shadow, and
- *     for a KO a red glow and cracks;
+ *     into a negative and two "ink" frames of the whole view (v25: no close-up - players asked for the
+ *     camera to stay put), focus lines thrown the way the victim flies, a burst in the attacker's hit
+ *     colour, the victim lit and the attacker in shadow, and for a KO a red glow and cracks;
  *   then it plays over everything, HUD included: the negative for two frames, the ink frames alternating
- *     (the lines boil) with a slow push in and a dying shake, the combo's hit count in the corner, and a zoom
- *     back out into the fight as it fades. The fight goes on underneath - the game paces everything by delta
- *     time and has no safe global pause - so the picture is what holds the moment.
+ *     (the lines boil) with a dying shake, the combo's hit count in the corner, and a fade back into the
+ *     fight. Its length is real time (the game's own global.deltatime: 1 at 60 fps, 2 at 30), so a slower
+ *     phone does not hold it longer: 0.27-0.37 s, a KO 0.53 s. The fight goes on underneath - the game
+ *     paces everything by delta time and has no safe global pause - so the picture is what holds the moment.
  * Online or switched off nothing is tracked or drawn. A lost surface, a room change or a failed step cancels
  * it, always putting application_surface back the way it was.
  */
@@ -33,7 +34,7 @@ void *memcpy(void *d, const void *s, size_t n);   /* libc.c */
 enum { EV_DRAW = 8, BUFFER_FIXED = 0 };
 enum { SND_SUSPENSE = 13, SND_STRONG_1 = 162, SND_STRONG_2 = 163, SND_KO = 464 };
 enum { IMP_IDLE, IMP_ARMED, IMP_CAPTURE, IMP_SHOWING };
-enum { FADE_FRAMES = 7, N_STREAK = 8, STREAK_GAP = 75 };
+enum { FADE_FRAMES = 6, N_STREAK = 8, STREAK_GAP = 75 };
 #define MAX_W 640
 #define MAX_H 360
 
@@ -47,7 +48,7 @@ static CInstance *g_cur_hitbox, *g_cur_fighter;
 static bool g_cur_reeling;
 
 typedef struct {
-    int state, t, dur, room;
+    int state, t, dur, room;                 /* t, dur: frames at 60 fps (t follows tf, below) */
     int att_id, vic_id;                      /* the fighters (instance ids) */
     float rx, ry;                            /* impact point, room coordinates */
     float dirx, diry;
@@ -60,6 +61,7 @@ typedef struct {
     int w, h;                                /* the capture */
     float zoom, cx, cy;                      /* the close-up, in captured pixels */
     unsigned rng;
+    float tf;                                /* the playback clock, advanced by global.deltatime */
 } Impact;
 static Impact g_imp;
 
@@ -226,7 +228,7 @@ static void trigger(CInstance *hitbox, CInstance *att_ctrl, CInstance *vic_ctrl,
     g_imp.ko = ko;
     g_imp.hits = st->hits;
     g_imp.power = ko ? 1.0f : clampf(0.3f + 0.08f * (float)(st->hits - 3) + frac * 2.2f, 0.25f, 1.0f);
-    g_imp.dur = (int)(18 + 12 * g_imp.power) + (ko ? 14 : 0);
+    g_imp.dur = (int)(14 + 8 * g_imp.power) + (ko ? 10 : 0);
     g_imp.seed = 0x9e3779b9u * (g_mod_frames + 1) ^ (unsigned)g_imp.vic_id * 2654435761u;
     g_imp.rng = g_imp.seed | 1;
     g_imp.room = room_of(vf);
@@ -364,20 +366,10 @@ static bool capture(CInstance *s) {
     for (int i = 0; i < 6; i++) if (!(px[i] = buf_ptr(s, &g_buf[i]))) return false;
     if (g_bottom_up == 1) for (int i = 0; i < 3; i++) flip_rows(px[i], w, h);
 
-    /* the close-up: between the impact and both fighters, kept inside the picture */
+    /* the whole view, as the camera has it (no close-up) */
     float kx = (float)(w / camw), ky = (float)(h / camh);
-    CInstance *af = YYGML_FindInstance(g_imp.att_id), *vf = YYGML_FindInstance(g_imp.vic_id);
     float ix = (g_imp.rx - (float)camx) * kx, iy = (g_imp.ry - (float)camy) * ky;
-    float axp = af ? ((float)fight_builtin(af, &g_VAR_x) - (float)camx) * kx : ix;
-    float vxp = vf ? ((float)fight_builtin(vf, &g_VAR_x) - (float)camx) * kx : ix;
-    float fy = vf ? ((float)fight_builtin(vf, &g_VAR_y) - 30 - (float)camy) * ky : iy;
-    if (!finitef(axp)) axp = ix;
-    if (!finitef(vxp)) vxp = ix;
-    if (!finitef(fy)) fy = iy;
-    float zoom = g_imp.ko ? 2.3f : 1.7f + 0.5f * g_imp.power;
-    float hw = (float)w * 0.5f / zoom, hh = (float)h * 0.5f / zoom;
-    float cx = clampf(0.5f * ix + 0.25f * axp + 0.25f * vxp, hw, (float)w - hw);
-    float cy = clampf(0.5f * iy + 0.5f * fy, hh, (float)h - hh);
+    float zoom = 1.0f, cx = (float)w * 0.5f, cy = (float)h * 0.5f;
     ImpactParams p = {
         .w = w, .h = h, .ix = ix, .iy = iy, .dirx = g_imp.dirx, .diry = g_imp.diry,
         .accent_r = g_imp.accent & 255, .accent_g = (g_imp.accent >> 8) & 255, .accent_b = (g_imp.accent >> 16) & 255,
@@ -424,19 +416,14 @@ static void draw_frame(CInstance *s) {
     RValue *sf = &g_surf[which];
     if (!g_handles_ready || !surf_ok(s, sf)) { g_imp.t = dur; return; }
     float kx = gw / (float)g_imp.w, ky = gh / (float)g_imp.h, x, y, xs, ys, alpha;
-    if (t < dur - FADE_FRAMES) {                     /* the picture: push in, shake dying away */
-        float z = t < 2 ? 1.0f : 1.02f + 0.05f * clampf((float)(t - 2) / (float)(dur - FADE_FRAMES - 2), 0, 1);
-        float shake = clampf(1.0f - (float)t / 10.0f, 0, 1) * 0.0065f * gw;
-        float sx = shake * ((float)(imp_rand() % 2001) / 1000.0f - 1), sy = shake * ((float)(imp_rand() % 2001) / 1000.0f - 1);
-        x = gw * 0.5f - gw * z * 0.5f + sx; y = gh * 0.5f - gh * z * 0.5f + sy;
-        xs = kx * z; ys = ky * z; alpha = 1;
-    } else {                                         /* back out into the fight, fading */
-        float u = (float)(t - (dur - FADE_FRAMES) + 1) / FADE_FRAMES, e = 1 - (1 - u) * (1 - u);
-        float zf = 1.07f + (1.0f / g_imp.zoom - 1.07f) * e;
-        float lx = (g_imp.cx - (float)g_imp.w * 0.5f / g_imp.zoom) * kx, ly = (g_imp.cy - (float)g_imp.h * 0.5f / g_imp.zoom) * ky;
-        x = (1 - e) * (gw * 0.5f - gw * 1.07f * 0.5f) + e * lx;
-        y = (1 - e) * (gh * 0.5f - gh * 1.07f * 0.5f) + e * ly;
-        xs = kx * zf; ys = ky * zf;
+    xs = kx; ys = ky;                                /* the whole screen, the camera where it was */
+    if (t < dur - FADE_FRAMES) {                     /* the picture, a shake dying away */
+        float shake = clampf(1.0f - (float)t / 8.0f, 0, 1) * 0.0055f * gw;
+        x = shake * ((float)(imp_rand() % 2001) / 1000.0f - 1); y = shake * ((float)(imp_rand() % 2001) / 1000.0f - 1);
+        alpha = 1;
+    } else {                                         /* fading back into the fight */
+        float u = clampf((g_imp.tf - (float)(dur - FADE_FRAMES) + 1) / FADE_FRAMES, 0, 1);
+        x = 0; y = 0;
         alpha = (1 - u) * (1 - u) * (1 - u * 0.5f);
     }
     gpu_push(s);
@@ -455,6 +442,12 @@ static void draw_frame(CInstance *s) {
         caption(s, text, gw * 0.965f, gh * 0.06f, gh * 0.075f, 0xffffff);
         if (g_imp.ko) caption(s, "K.O.", gw * 0.965f, gh * 0.15f, gh * 0.11f, g_imp.accent);
     }
+}
+
+/* the game's own pacing (scr_set_deltatime): 1 a frame at 60 fps, 2 at 30, clamped like the game does */
+static float frame_step(void) {
+    double d = g_pGlobal ? fight_get(g_pGlobal, &g_VAR_deltatime) : 1;
+    return d >= 0.25 && d <= 3 ? (float)d : 1.0f;
 }
 
 static void stop(CInstance *s) {
@@ -496,11 +489,13 @@ void impact_gui(CInstance *s, CInstance *o) {
         if (g_imp.we_enabled) { app_surface(s, false); g_imp.we_enabled = false; }
         if (!ok) { stop(s); return; }
         g_imp.state = IMP_SHOWING;
-        g_imp.t = 0;
+        g_imp.t = 0; g_imp.tf = 0;
     }   /* fall through: show the first frame now */
     case IMP_SHOWING:
         draw_frame(s);
-        if (++g_imp.t >= g_imp.dur) stop(s);
+        g_imp.tf += frame_step();
+        g_imp.t = (int)g_imp.tf;
+        if (g_imp.t >= g_imp.dur) stop(s);
         return;
     default:
         stop(s);

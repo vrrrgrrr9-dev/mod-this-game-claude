@@ -102,6 +102,9 @@ typedef struct {
     float ground_y; int ground_ok;              /* where the floor is (the last place it stood) */
     int was_air, land_t;                        /* the Meteor Stomp */
     int rail_hits; float rail_len;
+    /* Instant Powers (Cheats panel): the skill comes out at once and goes on without it */
+    int instant, fb_on, fb_t, fb_hits; float fb_mx, fb_my, fb_dir, fb_len;   /* the rail beam, fired */
+    int dr_free, dr_ft; float dr_dir;                                         /* the drones, sent out */
     float dr_x[N_DRONE], dr_y[N_DRONE]; int dr_shots, dr_n;
     /* who it holds (ORBITAL JUDGMENT) and who it may have to let go of */
     int tgt_id, tgt_ctrl, my_ctrl; float tgt_x, tgt_y, blow_x, blow_y; int ult_hits, ult_od, depth_saved; double old_depth;
@@ -1165,9 +1168,12 @@ static void grab_draw(CInstance *s, Bot *b) {
 }
 
 /* ---- skill 1: RAIL CANNON (OVERDRIVE: seven hits, a heavier beam) ------------------------------------ */
+static int rail_frame(int t);
 static void start_rail(CInstance *s, Bot *b) {
     b->move = MV_RAIL; b->t = 0; b->dir = facing(s); b->rail_hits = 0; b->rail_len = 0;
-    pose(s, b, EM_RAIL, 0);
+    b->instant = instant_powers(s);
+    if (b->instant) b->t = RAIL_FIRE - 1;                         /* it fires next frame */
+    pose(s, b, EM_RAIL, rail_frame(b->t));
     recover(s, RAIL_END + 6, -1);
     bset(s, &g_VAR_hspeed, 0);
     b->lunge_t = 0;
@@ -1184,6 +1190,7 @@ static void rail_muzzle(CInstance *s, Bot *b, float *mx, float *my) {
     point_of(EM_RAIL, rail_frame(b->t), 0, &px, &py);
     *mx = sx_(s) + b->dir * (px + 2); *my = sy_(s) + py;
 }
+static void rail_beam(CInstance *s, Bot *b, int t, float mx, float my, float d, float len, int *done);
 static void rail_step(CInstance *s, Bot *b) {
     int t = ++b->t;
     float d = b->dir, mx, my;
@@ -1210,26 +1217,38 @@ static void rail_step(CInstance *s, Bot *b) {
         sparks(b, mx, my, -d, 10, 2.4f, C_HOT);                  /* blown back out of the breech */
         dust(b, sx_(s), sy_(s), 8, 1.2f);
     }
-    if (t > RAIL_FIRE && t < RAIL_FIRE + 24) {                   /* the far end: sparks and debris; motes off the beam */
-        float ex = mx + d * b->rail_len;
-        if (t % 3 == 0) { sparks(b, ex, my, -d, 4, 3.0f, C_HOT); if (t % 6 == 0) chips(b, ex, my, -d, 1); }
-        motes(b, mx + d * frand(b, 20, b->rail_len), my + frand(b, -4, 4), 1, 0.8f);
-    }
+    rail_beam(s, b, t, mx, my, d, b->rail_len, &b->rail_hits);
     if (t > RAIL_FIRE + 26 && t < RAIL_END && t % 5 == 0) {      /* the barrel cools */
         BFx *f = fx(b, EMF_STEAM, mx - d * 4, my - 2, 0.8f, 0.8f, 0, 3, 0, C_WHITE);
         if (f) f->vy = -0.6f;
     }
-    int hits = b->od ? 7 : 5, every = b->od ? 4 : 5;
-    if (t >= RAIL_FIRE && t < RAIL_FIRE + 30 && (t - RAIL_FIRE) % every == 0 && b->rail_hits < hits) {
-        bool last = b->rail_hits == hits - 1;
-        float len = b->rail_len;
-        hit_at(s, mx + d * len * 0.5f, my, SPR_MASK64, len / 64.0f, b->od ? 0.6f : 0.42f, my_dmg(s, b) * (last ? 1.6 : 0.7),
-               d * (last ? (b->od ? 9 : 7) : 1.2), last ? -6 : -0.5, last, 14, true, false, 4);
-        b->rail_hits++;
+    if (t == RAIL_FIRE && b->instant) {                          /* Instant Powers: the beam goes on, the bot is free */
+        b->fb_on = 1; b->fb_t = t; b->fb_hits = b->rail_hits;
+        b->fb_mx = mx; b->fb_my = my; b->fb_dir = d; b->fb_len = b->rail_len;
+        b->instant = 0; b->move = MV_NONE; b->anim = -1;
+        bset(s, &g_VAR_image_speed, IMG_SPEED);
+        bset_i(s, &g_VAR_alarm, 2, 1);                           /* Alarm_2 ends is_attacking */
+        return;
     }
-    if (t == RAIL_FIRE + 12) fx(b, EMF_RAIL_HEAD, mx, my, 1.1f, 1.1f, 0, 2, 1, C_WHITE);
     if (t >= RAIL_END) b->move = MV_NONE;                        /* holds its last frame until alarm[2] */
 }
+/* the beam once it is out (t from RAIL_FIRE): the far end's sparks, the hits, the second flare */
+static void rail_beam(CInstance *s, Bot *b, int t, float mx, float my, float d, float len, int *done) {
+    if (t > RAIL_FIRE && t < RAIL_FIRE + 24) {                   /* the far end: sparks and debris; motes off the beam */
+        float ex = mx + d * len;
+        if (t % 3 == 0) { sparks(b, ex, my, -d, 4, 3.0f, C_HOT); if (t % 6 == 0) chips(b, ex, my, -d, 1); }
+        motes(b, mx + d * frand(b, 20, len), my + frand(b, -4, 4), 1, 0.8f);
+    }
+    int hits = b->od ? 7 : 5, every = b->od ? 4 : 5;
+    if (t >= RAIL_FIRE && t < RAIL_FIRE + 30 && (t - RAIL_FIRE) % every == 0 && *done < hits) {
+        bool last = *done == hits - 1;
+        hit_at(s, mx + d * len * 0.5f, my, SPR_MASK64, len / 64.0f, b->od ? 0.6f : 0.42f, my_dmg(s, b) * (last ? 1.6 : 0.7),
+               d * (last ? (b->od ? 9 : 7) : 1.2), last ? -6 : -0.5, last, 14, true, false, 4);
+        (*done)++;
+    }
+    if (t == RAIL_FIRE + 12) fx(b, EMF_RAIL_HEAD, mx, my, 1.1f, 1.1f, 0, 2, 1, C_WHITE);
+}
+static void rail_beam_draw(CInstance *s, Bot *b, int t, float mx, float my, float d, float len);
 static void rail_draw(CInstance *s, Bot *b) {
     int t = b->t;
     float d = b->dir, mx, my;
@@ -1242,16 +1261,19 @@ static void rail_draw(CInstance *s, Bot *b) {
         blend(s, BM_NORMAL);
         return;
     }
+    rail_beam_draw(s, b, t, mx, my, d, b->rail_len);
+}
+static void rail_beam_draw(CInstance *s, Bot *b, int t, float mx, float my, float d, float len) {
     if (t < RAIL_FIRE || t > RAIL_FIRE + 30) return;
     float tail = b->od ? 30.0f : 26.0f, k = t < RAIL_FIRE + tail - 8 ? 1.0f : (float)(RAIL_FIRE + tail - t) / 8.0f;
     if (k < 0) return;
     float wy = (0.75f + 0.25f * (float)((t % 4) < 2)) * k * (b->od ? 1.95f : 1.3f);
-    int segs = (int)(b->rail_len / 32) + 1;
+    int segs = (int)(len / 32) + 1;
     blend(s, BM_ADD);
     spr(s, EMF_GLOW, 0, mx, my, 2.2f * k, 2.2f * k, 0, C_EMERALD, 0.7f * k);
     for (int i = 0; i < segs && i < 40; i++)
         spr(s, EMF_RAIL_BODY, (float)((t + i) % 4), mx + d * 32 * i, my, d, wy, 0, C_WHITE, k);
-    spr(s, EMF_RAIL_HIT, (float)(((t - RAIL_FIRE) / 2) % 6), mx + d * b->rail_len, my, b->od ? 1.4f : 1, b->od ? 1.4f : 1, 0, C_WHITE, k);
+    spr(s, EMF_RAIL_HIT, (float)(((t - RAIL_FIRE) / 2) % 6), mx + d * len, my, b->od ? 1.4f : 1, b->od ? 1.4f : 1, 0, C_WHITE, k);
     blend(s, BM_NORMAL);
 }
 
@@ -1262,12 +1284,20 @@ static void idle_drone(CInstance *s, Bot *b, int k, float *dx, float *dy) {
 }
 static void start_drones(CInstance *s, Bot *b) {
     b->move = MV_DRONES; b->t = 0; b->dir = facing(s); b->dr_shots = 0; b->dr_n = b->od ? 4 : 2;
+    b->dr_free = 0; b->dr_dir = b->dir;
     pose(s, b, EM_DRONE, 0);
     recover(s, DR_END + 4, -1);
     bset(s, &g_VAR_hspeed, 0);
     b->lunge_t = 0;
     for (int k = 0; k < N_DRONE; k++) { b->dr_x[k] = sx_(s) - b->dir * 6 + (k % 2 ? 8 : -8); b->dr_y[k] = sy_(s) - 64 - (k / 2) * 6; }
     play_mine(s, ES_SERVO);
+    if (instant_powers(s)) {                                     /* Instant Powers: launched - they work on their own */
+        b->dr_free = 1; b->dr_ft = 6;
+        fx(b, EMF_BURST, sx_(s), sy_(s) - 64, 0.8f, 0.8f, 0, 2, 1, C_WHITE);
+        b->move = MV_NONE; b->anim = -1;
+        bset(s, &g_VAR_image_speed, IMG_SPEED);
+        bset_i(s, &g_VAR_alarm, 2, 1);                           /* Alarm_2 ends is_attacking */
+    }
 }
 static int drone_frame(int t) {
     /* the strip: arms up, the drones launch (0-3); it points them at the target (4-5); the EMP (6-7); done (8-9) */
@@ -1277,10 +1307,16 @@ static int drone_frame(int t) {
     if (t < 80) return 7;
     return 8 + (t - 80) / 6 > 9 ? 9 : 8 + (t - 80) / 6;
 }
+static void drones_logic(CInstance *s, Bot *b, int t, float d);
 static void drones_step(CInstance *s, Bot *b) {
     int t = ++b->t;
-    float d = b->dir, x = sx_(s), y = sy_(s);
     pose(s, b, EM_DRONE, drone_frame(t));
+    drones_logic(s, b, t, b->dir);
+    if (t >= DR_END) b->move = MV_NONE;
+}
+/* the drones' flight, shots and the closing EMP, frame t of the skill (the bot posed or not) */
+static void drones_logic(CInstance *s, Bot *b, int t, float d) {
+    float x = sx_(s), y = sy_(s);
     int tid = -1;
     CInstance *e = nearest_enemy(s, &tid, 420, 220);
     float ex = e ? (float)sget(e, &g_VAR_x) : x + d * 120, ey = e ? (float)sget(e, &g_VAR_y) : y;
@@ -1320,7 +1356,6 @@ static void drones_step(CInstance *s, Bot *b) {
         camera_shake(2);
         play_mine(s, ES_EMP);
     }
-    if (t >= DR_END) b->move = MV_NONE;
 }
 
 /* the drones look after it: now and then one shoots at an opponent in reach on its own (more often overdriven) */
@@ -1328,7 +1363,7 @@ static void support_fire(CInstance *s, Bot *b) {
     int every = b->od ? 70 : 150;
     if (b->support_t < every) b->support_t++;
     if (b->support_t < every) return;
-    if (b->move != MV_NONE || attacking(s) || knocked(s) || online_mode()) return;   /* (fires once it can) */
+    if (b->move != MV_NONE || b->dr_free || attacking(s) || knocked(s) || online_mode()) return;   /* (fires once it can) */
     int tid = -1;
     CInstance *e = nearest_enemy(s, &tid, 220, 120);
     if (!e) return;
@@ -1905,6 +1940,17 @@ void emerald_step(CInstance *s, CInstance *o) {
     }
     if (b->act_t > 0 && --b->act_t == 0 && attacking(s)) combo_active(s, b, b->act_move);
     win_check(s, b);
+    if (b->fb_on) {                                              /* Instant Powers: the beam it fired, its drones (before the
+                                                                    move, so the frame they leave it is not run twice) */
+        int t = ++b->fb_t;
+        rail_beam(s, b, t, b->fb_mx, b->fb_my, b->fb_dir, b->fb_len, &b->fb_hits);
+        if (t > RAIL_FIRE + 30) b->fb_on = 0;
+    }
+    if (b->dr_free) {
+        int t = ++b->dr_ft;
+        if (b->move != MV_DRONES) drones_logic(s, b, t, b->dr_dir);
+        if (t >= DR_END || b->move == MV_DRONES) b->dr_free = 0;
+    }
     switch (b->move) {
     case MV_SAW: saw_step(s, b); break;
     case MV_STOMP: stomp_step(s, b); break;
@@ -1933,7 +1979,7 @@ void emerald_step(CInstance *s, CInstance *o) {
 
 static void drones_draw(CInstance *s, Bot *b, bool front) {
     float d = facing(s);
-    bool out = b->move == MV_DRONES && b->t > 4;
+    bool out = (b->move == MV_DRONES && b->t > 4) || b->dr_free;
     bool win = b->move == MV_WIN;
     int n = out ? (b->dr_n > N_DRONE ? N_DRONE : b->dr_n) : 2;
     for (int k = 0; k < n; k++) {
@@ -2011,6 +2057,7 @@ void emerald_draw(CInstance *s, CInstance *o) {
     }
     if (!down) drones_draw(s, b, true);
     if (b->move == MV_RAIL) rail_draw(s, b);
+    if (b->fb_on) rail_beam_draw(s, b, b->fb_t, b->fb_mx, b->fb_my, b->fb_dir, b->fb_len);
     if (b->move == MV_GRAB) grab_draw(s, b);
     if (b->move == MV_ULT) ult_draw(s, b);
     orb_draw(s, b);

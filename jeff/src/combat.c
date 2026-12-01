@@ -118,6 +118,73 @@ int fight_local_feedback(CInstance *controller) {
     return 0;
 }
 
+/* ---- Instant Powers (Cheats panel; the local player's fighter in a local fight) -------------------
+   A stock power is a run of combo steps on the fighter's alarms. The skill button sets combo_next to
+   100 (110 for the second power), parent.last_action to 3 and alarm[3]. Alarm_3 sets is_attacking and
+   runs step 100 of the fighter's combo script, which usually charges: combo_next 101 (111),
+   combo_nextcombo on, alarm[2] = the charge time (Erbito Black Rose: 40 frames). Alarm_2
+   (scr_alarm2_combo) runs that next step, which releases the power - its own objects, which fly and
+   hit by themselves - then sets combo_next -1 and alarm[2] = the time the fighter holds the throw
+   pose (90). When alarm[2] runs out with combo_next -1, scr_alarm2_combo clears is_attacking.
+   With the switch on, both waits are cut to one frame: the power comes out the frame after the
+   button, and the fighter can move and attack again the frame after that while the power goes on.
+   Hitboxes that follow the fighter (o_mask_hit with can_follow) are destroyed by their Step the
+   moment is_attacking goes off, so while one is live the throw pose is left alone: a power made of
+   them (a rush, a held beam) plays out as made. The Creator's fighters run the same steps. Our own
+   fighters (Jeff .. Emerald Bot) have their own moves and ask instant_powers() themselves. */
+enum { OBJ_MASK_HIT = 224, LAST_ACTION_SKILL = 3, OBJ_FIRST_MOD_FIGHTER = 685 };
+
+bool instant_powers(CInstance *fighter) {
+    if (!fighter || !local_mod_cheat(MOD_CHEAT_INSTANT_POWERS) || !fight_local_active()) return false;
+    CInstance *controller = fight_parent(fighter);
+    return controller && fight_local_human(controller) && !(fight_get(controller, &g_VAR_is_dead) > 0.5);
+}
+
+static double alarm_get(CInstance *s, int index) {
+    RValue value = rv_undef();
+    Variable_GetBuiltIn_Direct(s, g_VAR_alarm.id, index, &value);
+    double number = value_number(&value);
+    rv_free(&value);
+    return number;
+}
+
+static void alarm_set(CInstance *s, int index, double frames) {
+    RValue value = rv_real(frames);
+    Variable_SetValue_Direct(s, g_VAR_alarm.id, index, &value);
+}
+
+/* a live hitbox of this controller's that follows its fighter */
+static bool following_hitbox(CInstance *s, CInstance *controller) {
+    RValue count = rv_undef(), object = rv_real(OBJ_MASK_HIT);
+    F_InstanceNumber(&count, s, s, 1, &object);
+    int n = (int)value_number(&count);
+    rv_free(&count);
+    for (int i = 0; i < n && i < 512; ++i) {
+        RValue found = rv_undef(), lookup[] = {object, rv_real(i)};
+        F_InstanceFind(&found, s, s, 2, lookup);
+        CInstance *hitbox = fight_instance(&found);
+        rv_free(&found);
+        if (hitbox && fight_instance(var_slot_r(hitbox, g_VAR_obj_parent.id)) == controller &&
+            fight_get(hitbox, &g_VAR_can_follow) > 0.5) return true;
+    }
+    return false;
+}
+
+/* after scr_plr_step, for the local player's live fighter, with the switch on */
+void instant_powers_step(CInstance *s, CInstance *controller) {
+    int object = (int)fight_builtin(s, &g_VAR_object_index);
+    if (object >= OBJ_FIRST_MOD_FIGHTER && object <= OBJ_EMERALD_BOT) return;   /* their own moves */
+    if (fight_get(controller, &g_VAR_last_action) != LAST_ACTION_SKILL ||
+        !(fight_get(controller, &g_VAR_is_attacking) > 0.5) || fight_get(controller, &g_VAR_is_hurt) > 0.5)
+        return;
+    if (!(alarm_get(s, 2) > 1)) return;
+    int next = (int)fight_get(s, &g_VAR_combo_next);
+    bool chained = fight_get(s, &g_VAR_combo_nextcombo) > 0.5;
+    if (chained ? (next == 101 || next == 111)                       /* the charge */
+                : (next == -1 && !following_hitbox(s, controller)))  /* the throw pose, the power out */
+        alarm_set(s, 2, 1);
+}
+
 RValue *combat_plr_step(CInstance *s, CInstance *o, RValue *ret, int count, RValue **args) {
     CInstance *controller = 0;
     bool mana = false;
@@ -140,6 +207,8 @@ RValue *combat_plr_step(CInstance *s, CInstance *o, RValue *ret, int count, RVal
     }
     RValue *result = stock_plr_step(s, o, ret, count, args);
     if (mana && fight_parent(s) == controller) refill_mana(controller);
+    if (controller && fight_parent(s) == controller && local_mod_cheat(MOD_CHEAT_INSTANT_POWERS))
+        instant_powers_step(s, controller);
     return result;
 }
 
