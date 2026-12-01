@@ -21,9 +21,13 @@ final class ModSettings {
     private static final String[] LABELS = {
         "Infinite Mana", "No Skill Cooldown", "Chicken Characters",
         "Infinite Money", "Everything Unlocked", "Infinite XP",
-        "Infinite HP & One-Tap KO", "Absolute Immunity", "Infinite Dash & Jump"
+        "Infinite HP & One-Tap KO", "Absolute Immunity", "Infinite Dash & Jump",
+        "Blood", "Impact Frames"
     };
     private static final int VALID_MASK = (1 << LABELS.length) - 1;
+    /** Blood and Impact Frames (local fights only) are ON while their bit is clear, so a mask saved
+     *  before these switches existed keeps them on. The Coco switches are bits 0..8. */
+    private static final int OFF_BITS = (1 << 9) | (1 << 10);
     private static final int[][] PALETTES = {
         {0xff12204b, 0xff202f62, 0xff87bfff},
         {0xff091d24, 0xff12313a, 0xff76ebdc},
@@ -81,7 +85,8 @@ final class ModSettings {
             toggle.setMinHeight(dp(activity, 48));
             toggle.setThumbTintList(thumbs);
             toggle.setTrackTintList(tracks);
-            toggle.setChecked((current & bit) != 0);
+            final boolean inverted = (OFF_BITS & bit) != 0;
+            toggle.setChecked(((current & bit) != 0) != inverted);
             GradientDrawable backdrop = new GradientDrawable();
             backdrop.setColor(colors[1]);
             backdrop.setCornerRadius(dp(activity, 7));
@@ -92,7 +97,7 @@ final class ModSettings {
             columns[i / rowsPerColumn].addView(toggle, size);
             toggle.setOnCheckedChangeListener((view, checked) -> {
                 int old = mask(activity);
-                int updated = checked ? old | bit : old & ~bit;
+                int updated = (checked != inverted) ? old | bit : old & ~bit;
                 TransferBridge.applyCheats(activity, updated);
             });
         }

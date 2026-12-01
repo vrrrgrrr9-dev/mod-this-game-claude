@@ -394,6 +394,91 @@ def st_mod_init():
 def st_mod_get_char():
     calls.append(('mod_get_char', sW(3))); ret_x(X(2))
 
+# ---- surfaces and pixel buffers (impact frames): pixels kept as R G B A, rows top first ----------
+CAM0 = (100.0, 50.0, 600.0, 300.0)                       # the camera's view (state['cam'] overrides it)
+surfaces, surf_stack, gpu_depth, pbufs = {}, [], [0], {}
+next_surf, next_pbuf = [7000], [800]
+app_surf = {'enabled': False, 'id': 6999}
+PALETTE = {'att': (235, 190, 120), 'vic': (205, 205, 225)}
+def sim_fill(sid, x0, y0, x1, y1, rgba):
+    s_ = surfaces[sid]; w, h = s_['w'], s_['h']
+    x0, y0, x1, y1 = max(0, int(x0)), max(0, int(y0)), min(w - 1, int(x1)), min(h - 1, int(y1))
+    for y in range(y0, y1 + 1):
+        row = bytes(rgba) * (x1 - x0 + 1)
+        s_['px'][(y * w + x0) * 4:(y * w + x1 + 1) * 4] = row
+def bgr(c): c = int(c); return (c & 255, (c >> 8) & 255, (c >> 16) & 255)
+def st_surface_create():
+    a = args_rv(2, X(4)); w, h = int(a[0][1]), int(a[1][1])
+    sid = next_surf[0]; next_surf[0] += 1
+    surfaces[sid] = {'w': w, 'h': h, 'px': bytearray(w * h * 4)}
+    calls.append(('surface_create', sid, w, h)); rv_write(X(0), float(sid))
+def sid_of(v): return int(v[1]) if v[0] == 'num' else -1
+def st_surface_exists(): a = args_rv(1, X(4)); rv_write(X(0), 1.0 if sid_of(a[0]) in surfaces else 0.0)
+def st_surface_free(): a = args_rv(1, X(4)); surfaces.pop(sid_of(a[0]), None); calls.append(('surface_free', sid_of(a[0]))); rv_write(X(0), None)
+def st_set_target():
+    a = args_rv(1, X(4)); sid = sid_of(a[0])
+    if sid not in surfaces: calls.append(('BAD_TARGET', sid)); rv_write(X(0), 0.0); return
+    surf_stack.append(sid); calls.append(('set_target', sid)); rv_write(X(0), 1.0)
+def st_reset_target():
+    if surf_stack: surf_stack.pop()
+    else: calls.append(('BAD_RESET',))
+    calls.append(('reset_target',)); rv_write(X(0), 1.0)
+def st_clear_alpha():
+    a = args_rv(2, X(4))
+    if surf_stack: sim_fill(surf_stack[-1], 0, 0, 1e9, 1e9, bgr(a[0][1]) + (int(255 * a[1][1]),))
+    calls.append(('clear', surf_stack[-1] if surf_stack else None, int(a[0][1]), a[1][1])); rv_write(X(0), None)
+def st_rect():
+    calls.append(('rect', round(S(0)), round(S(1)), round(S(2)), round(S(3))))
+    if surf_stack: sim_fill(surf_stack[-1], S(0), S(1), S(2), S(3), bgr(state.get('draw_colour', 0xffffff)) + (255,))
+def st_set_colour(): calls.append(('colour', W(0))); state['draw_colour'] = W(0)
+def st_draw_stretched():
+    a = args_rv(5, X(4)); calls.append(('surface_stretched', sid_of(a[0]), a[3][1], a[4][1]))
+    if surf_stack and sid_of(a[0]) == app_surf['id']:      # the stage: a dusk gradient with lit windows
+        t = surfaces[surf_stack[-1]]
+        for y in range(t['h']):
+            sim_fill(surf_stack[-1], 0, y, t['w'] - 1, y, (30 + y // 3, 40 + y // 4, 90 + y // 3, 255))
+        for k in range(0, t['w'], 37): sim_fill(surf_stack[-1], k, 40, k + 6, 52, (250, 240, 200, 255))
+    rv_write(X(0), None)
+def st_event_perform():
+    inst = by_ptr.get(X(1)); a = args_rv(2, X(4))
+    calls.append(('event_perform', inst.id if inst else None, int(a[0][1]), int(a[1][1])))
+    if inst and surf_stack:                                  # the fighter's body through the camera
+        cx, cy, cw, ch = state.get('cam', CAM0)
+        t = surfaces[surf_stack[-1]]; kx, ky = t['w'] / cw, t['h'] / ch
+        fx, fy = (inst.get('x') - cx) * kx, (inst.get('y') - cy) * ky
+        col = PALETTE['att' if inst.obj == 491 else 'vic']
+        sim_fill(surf_stack[-1], fx - 9 * kx, fy - 46 * ky, fx + 9 * kx, fy, col + (255,))
+        sim_fill(surf_stack[-1], fx - 3 * kx, fy - 40 * ky, fx + 3 * kx, fy - 30 * ky, (20, 20, 20, 255))   # dark detail
+    rv_write(X(0), None)
+def st_buffer_create():
+    a = args_rv(3, X(4)); n = int(a[0][1]); bid = next_pbuf[0]; next_pbuf[0] += 1
+    pbufs[bid] = (alloc(n), n); calls.append(('buffer_create', bid, n)); rv_write(X(0), float(bid))
+def st_buffer_address():
+    a = args_rv(1, X(4)); addr = pbufs.get(sid_of(a[0]), (0, 0))[0]
+    uc.mem_write(X(0), struct.pack('<QII', addr, 0, 3))
+def st_buffer_get_surface():
+    a = args_rv(3, X(4)); addr, n = pbufs[sid_of(a[0])]; px = surfaces[sid_of(a[1])]['px']
+    uc.mem_write(addr, bytes(px[:n])); calls.append(('buffer_get_surface', sid_of(a[0]), sid_of(a[1]))); rv_write(X(0), None)
+def st_buffer_set_surface():
+    a = args_rv(3, X(4)); addr, n = pbufs[sid_of(a[0])]; t = surfaces[sid_of(a[1])]
+    t['px'][:] = rd(addr, len(t['px'])); calls.append(('buffer_set_surface', sid_of(a[0]), sid_of(a[1]))); rv_write(X(0), None)
+def st_draw_surface_ext():
+    a = args_rv(8, X(4)); calls.append(('draw_surface_ext', sid_of(a[0]), round(a[1][1], 1), round(a[2][1], 1),
+                                        round(a[3][1], 3), round(a[4][1], 3), round(a[7][1], 3)))
+    rv_write(X(0), None)
+def st_app_enable():
+    a = args_rv(1, X(4)); app_surf['enabled'] = bool(a[0][1]); calls.append(('app_surface', bool(a[0][1])))
+    if app_surf['enabled'] and app_surf['id'] not in surfaces: surfaces[app_surf['id']] = {'w': 1200, 'h': 600, 'px': bytearray(1200 * 600 * 4)}
+    rv_write(X(0), None)
+def st_app_get(): rv_write(X(2), float(app_surf['id']) if app_surf['enabled'] else -1.0)
+def st_camera_apply(): calls.append(('camera_apply',)); rv_write(X(0), None)
+def st_texfilter(): calls.append(('texfilter', args_rv(1, X(4))[0][1])); rv_write(X(0), None)
+def st_gpu_push(): gpu_depth[0] += 1; rv_write(X(0), None)
+def st_gpu_pop():
+    gpu_depth[0] -= 1
+    if gpu_depth[0] < 0: calls.append(('BAD_GPU_POP',))
+    rv_write(X(0), None)
+
 STUB = {
     'BOOL_RValue': st_bool, 'REAL_RValue_Ex': st_real, 'INT32_RValue': st_int32, 'FREE_RValue__Pre': st_free,
     'YYCreateString': st_create_string, 'YYGML_Variable_GetValue': st_getvalue,
@@ -410,8 +495,8 @@ STUB = {
     'F_StringHeight': lambda: rv_write(X(0), 12.0),
     'F_DrawGetColor': lambda: rv_write(X(0), float(state.get('draw_colour', 0xffffff))),
     'F_DrawGetAlpha': lambda: rv_write(X(0), 1.0),
-    'YYGML_draw_set_alpha': lambda: None, 'YYGML_draw_set_colour': lambda: calls.append(('colour', W(0))),
-    'YYGML_draw_rectangle': lambda: calls.append(('rect', round(S(0)), round(S(1)), round(S(2)), round(S(3)))),
+    'YYGML_draw_set_alpha': lambda: None, 'YYGML_draw_set_colour': st_set_colour,
+    'YYGML_draw_rectangle': st_rect,
     'F_SpriteAdd': st_sprite_add, 'F_SpriteExists': st_noop_ret, 'F_AudioCreateStream': st_stream,
     'F_FileExists': st_file_exists, 'F_BufferLoad': st_buffer_load, 'F_BufferGetSize': st_buffer_size,
     'F_BufferDelete': st_buffer_delete, 'F_AudioCreateBufferSound': st_buffer_sound,
@@ -419,14 +504,27 @@ STUB = {
     'F_GPUSetBlendMode': st_blend, 'F_InstanceCreateDepth': st_icreate, 'F_InstanceNumber': st_inum,
     'F_InstanceFind': st_ifind, 'F_InstanceExists': st_iexists, 'F_ObjectSetSprite': st_objspr,
     'F_DrawCircle': st_noop_ret, 'F_DrawLineWidth': st_noop_ret,
+    'F_SurfaceCreate': st_surface_create, 'F_SurfaceExists': st_surface_exists, 'F_SurfaceFree': st_surface_free,
+    'F_SurfaceSetTarget': st_set_target, 'F_SurfaceResetTarget': st_reset_target, 'F_DrawClearAlpha': st_clear_alpha,
+    'F_DrawSurfaceStretched': st_draw_stretched, 'F_DrawSurfaceExt': st_draw_surface_ext,
+    'F_CameraApply': st_camera_apply,
+    'F_EventPerform': st_event_perform, 'F_GPUPushState': st_gpu_push, 'F_GPUPopState': st_gpu_pop,
+    'F_GPUSetTexFilter': st_texfilter,
+    'F_BufferCreate': st_buffer_create, 'F_BufferGetAddress': st_buffer_address,
+    'F_BufferGetSurface': st_buffer_get_surface, 'F_BufferSetSurface': st_buffer_set_surface,
+    'F_AppSurfaceEnable': st_app_enable,
+    'F_AppSurfaceIsEnabled': lambda: rv_write(X(0), 1.0 if app_surf['enabled'] else 0.0),
+    'GV_ApplicationSurface': st_app_get,
     'gml_Script_scr_plr_step': st_script('scr_plr_step'), 'gml_Script_scr_combo_normal': st_script('scr_combo_normal'),
     'gml_Script_scr_char_charge_effect': st_script('scr_char_charge_effect'),
     'gml_Object_o_parent_character_Create_0': st_event('parent_create'),
     'gml_Object_o_parent_character_Destroy_0': st_event('parent_destroy'),
     'gml_Object_o_plr_custom_Step_0': st_event('custom_step'), 'gml_Object_o_plr_custom_Draw_0': st_event('custom_draw'),
     'mod_initllvm_hook': st_mod_init, 'mod_get_char_hook': st_mod_get_char, 'mod_charsel_ext': st_event('mod_charsel_ext'),
-    'F_ViewGetCamera': st_cam(3.0), 'F_CameraGetViewX': st_cam(100.0), 'F_CameraGetViewY': st_cam(50.0),
-    'F_CameraGetViewWidth': st_cam(600.0), 'F_CameraGetViewHeight': st_cam(300.0),
+    'F_ViewGetCamera': st_cam(3.0), 'F_CameraGetViewX': lambda: rv_write(X(0), state.get('cam', CAM0)[0]),
+    'F_CameraGetViewY': lambda: rv_write(X(0), state.get('cam', CAM0)[1]),
+    'F_CameraGetViewWidth': lambda: rv_write(X(0), state.get('cam', CAM0)[2]),
+    'F_CameraGetViewHeight': lambda: rv_write(X(0), state.get('cam', CAM0)[3]),
     'F_LayerGetAll': st_layer_all, 'F_LayerGetAllElements': st_layer_elems, 'F_LayerGetElementType': st_eltype,
     'F_LayerSetVisible': st_layer_vis, 'F_PlaceMeeting': st_place_meeting,
     'F_CollisionPoint': st_cam(0.0), 'F_CollisionRectangle': st_collision_rectangle,
@@ -484,7 +582,7 @@ print('[1] function table registration')
 vars_ = alloc(0x40); uc.mem_write(vars_ + 0x14, struct.pack('<i', 0xe41))
 call('jeff_initllvm', vars_)
 n, = struct.unpack('<i', rd(vars_ + 0x14, 4)); tbl = u64(vars_ + 0x28)
-check(n == 0xe8f, f'count 0xe65 -> {n:#x} (42 added callbacks)')
+check(n == 0xe90, f'count 0xe65 -> {n:#x} (43 added callbacks)')
 check(tbl == BASE + J['g_funcs'] if 'g_funcs' in J else tbl != state['func_table'], 'table pointer moved to Jeff table')
 exp = ['Create_0', 'Step_0', 'Draw_0', 'Draw_64', 'Destroy_0', 'Alarm_0', 'Alarm_2', 'Alarm_3']
 for k, e in enumerate(exp):
@@ -1991,6 +2089,145 @@ check(call('online_mode') == 0 and call('local_cheat_enabled', 1) == 1, 'local a
 call_at(0x3055e50, 0, 0, 0)
 call('jeff_frame')
 rv_write(victim_ref, cpu.id)
+
+print('[34c] impact frames: the finisher of a full combo')
+IMP = BASE + J['g_imp']
+def imp_state(): return struct.unpack('<i', uc.mem_read(IMP, 4))[0]
+def imp_field(off, fmt='<i'): return struct.unpack(fmt, uc.mem_read(IMP + off, struct.calcsize(fmt)))[0]
+state['cam'] = (260.0, 196.0, 120.0, 60.0)               # small, so the emulated composition stays quick
+glob.set('game_gm', 1.0); glob.set('game_freeze', 0); call_at(0x3055e50, 0, 0, 0); call('jeff_frame')
+human.set('plr_child', body.id); cpu.set('plr_child', bot.id); cpu.set('plr_maxhp', 900); human.set('plr_maxhp', 900)
+body.set('x', 300); body.set('y', 250); bot.set('x', 340); bot.set('y', 250)
+for c in (human, cpu): c.set('is_hurt', 0); c.set('is_onair', 0); c.set('is_fallen', 0)
+def land(knock=False, reeling=True, damage=40, hp=900, attacker=None, color=0x2828dc, frames=12):
+    hb = new_inst(224)
+    hb.set('obj_parent', (attacker or human).id); hb.set('can_knock', 1 if knock else 0)
+    hb.set('vforce', -4 if knock else -1); hb.set('hforce', 5); hb.set('hit_color', color)
+    hb.set('x', 336); hb.set('y', 222)
+    cpu.set('is_hurt', 1 if reeling else 0)
+    call('impact_hit_begin', hb.ptr, bot.ptr)
+    rv_write(hp_slot, hp); rv_write(damage_slot, damage); rv_write(victim_ref, cpu.id)
+    call('combat_subtract', hp_slot, damage_slot, victim_ref, hit_args, 2)
+    call('impact_hit_end')
+    for _ in range(frames): call('jeff_frame')
+    return hb
+def gui(host=None):
+    calls.clear(); call('impact_gui', (host or match).ptr, (host or match).ptr); return list(calls)
+
+land(reeling=False); land(); land(knock=False)
+check(imp_state() == 0, 'three plain hits are not a finished combo')
+land(reeling=False); land(); land(knock=True)
+check(imp_state() == 1, 'two hits closed by a knockdown, the victim reeling throughout: a finisher')
+c = gui(human)
+check(not c and imp_state() == 1, 'a fighter controller leaves it to the match controller')
+c = gui()
+check(('rect', 0, 0, 1280, 720) in c and ('app_surface', True) in c and ('play', 13.0) in c and
+      any(x[0] == 'play' and x[1] in (162.0, 163.0) for x in c) and imp_state() == 2,
+      'the hit frame: a white flash, application_surface on, the strong-hit and impact sounds')
+c = gui()
+created = [x for x in c if x[0] == 'surface_create']
+targets = [x for x in c if x[0] in ('set_target', 'reset_target')]
+evs = [x for x in c if x[0] == 'event_perform']
+sets = [x for x in c if x[0] == 'buffer_set_surface']
+check(len(created) == 3 and all((x[2], x[3]) == (120, 60) for x in created),
+      f'three surfaces the camera\'s size ({created[:1]})')
+check(len(targets) % 2 == 0 and not surf_stack and gpu_depth[0] == 0 and not any(x[0].startswith('BAD') for x in c),
+      'every surface target and GPU state pushed is popped again')
+check(('surface_stretched', app_surf['id'], 120.0, 60.0) in c, 'the kept frame is copied, shrunk to the camera')
+check(sorted(x[1] for x in evs) == sorted([body.id, bot.id]) and all(x[2:] == (8, 0) for x in evs) and
+      c.count(('camera_apply',)) == 2, 'attacker and victim drawn alone through the camera by their own Draw events')
+check(len(sets) == 3 and ('app_surface', False) in c and not app_surf['enabled'] and imp_state() == 3,
+      f'three frames uploaded, application_surface switched back off, playing '
+      f'({len(sets)} {imp_state()} {[x[0] for x in c if x[0] not in ("rect", "colour")][-14:]})')
+w, h = 120, 60
+outs = [bytes(surfaces[x[2]]['px']) for x in sets]
+from PIL import Image
+for nm, px in zip(('negative', 'inkA', 'inkB'), outs):
+    Image.frombytes('RGBA', (w, h), px).save(os.path.join(GEN_DIR, f'impact_{nm}.png'))
+def share(px, pred):
+    n = len(px) // 4; return sum(1 for k in range(0, len(px), 4 * 7) if pred(px[k], px[k + 1], px[k + 2])) / (n / 7)
+dark_ink = share(outs[1], lambda r, g, b: r + g + b < 160)
+white_ink = share(outs[1], lambda r, g, b: r > 240 and g > 240 and b > 240)
+accent_ink = share(outs[1], lambda r, g, b: r > 200 and g < 80 and b < 80)
+bright_neg = share(outs[0], lambda r, g, b: r + g + b > 500)
+check(0.45 < dark_ink < 0.95 and 0.03 < white_ink < 0.5 and accent_ink > 0.002 and outs[1] != outs[2],
+      f'ink frame: dark ground, white lines and burst, the hit colour; the two ink frames differ '
+      f'({dark_ink:.2f} {white_ink:.2f} {accent_ink:.3f})')
+check(bright_neg > 0.4, f'the first frame is the negative ({bright_neg:.2f} bright)')
+d0 = [x for x in c if x[0] == 'draw_surface_ext']
+check(len(d0) == 1 and d0[0][1] == sets[0][2] and d0[0][6] == 1.0 and abs(d0[0][4] - 1280 / 120) < 0.01,
+      f'the negative shows first, full screen ({d0})')
+dur = imp_field(8)
+seen, alphas, texts = [], [], []
+for t in range(1, dur + 3):
+    c = gui()
+    ds = [x for x in c if x[0] == 'draw_surface_ext']
+    if ds: seen.append(ds[0][1]); alphas.append(ds[0][6])
+    texts += [x[1] for x in c if x[0] == 'text_tf']
+check(imp_state() == 0 and len(seen) == dur - 1 and not app_surf['enabled'] and gpu_depth[0] == 0,
+      f'it plays for {dur} frames and ends with application_surface off')
+check(len(set(seen[1:6])) == 2 and alphas[-1] < 0.2 and all(a == 1.0 for a in alphas[:dur - 9]) and
+      all(alphas[k] >= alphas[k + 1] for k in range(dur - 9, len(alphas) - 1)),
+      'the ink frames alternate, then it fades out')
+check('3 HITS' in texts and 'K.O.' not in texts, 'the combo\'s hit count shows')
+
+hp_before = cpu.get('plr_hp')
+land(reeling=False); land(knock=False); land(knock=True, frames=80)
+check(imp_state() == 1, 'and the next full combo gets its own')
+for _ in range(3): gui()
+for _ in range(dur + 40): gui()
+check(imp_state() == 0, 'played out')
+land(reeling=False); land(); 
+for _ in range(80): call('jeff_frame')
+land(knock=True)
+check(imp_state() == 0, 'a combo that dropped (too slow) does not count')
+land(reeling=False); land(reeling=False); land(knock=True, reeling=False)
+check(imp_state() == 0, 'hits the victim was not reeling from are no combo')
+land(reeling=False); land(hp=900, damage=40); land(knock=False, damage=50, hp=40)
+check(imp_state() == 1 and imp_field(48, '<B') == 1, 'a KO ending a run of hits is a finisher (marked KO)')
+c = gui()
+check(('play', 464.0) in c, 'a KO sounds the game\'s own KO impact')
+gui(); texts = []
+for _ in range(20): texts += [x[1] for x in gui() if x[0] == 'text_tf']
+check('K.O.' in texts, 'and says K.O.')
+for _ in range(80): gui()
+check(imp_state() == 0, 'done')
+
+call_at(0x3055e50, 0, 0, 0x400); call('jeff_frame')
+land(reeling=False); land(); land(knock=True)
+check(imp_state() == 0, 'Impact Frames switched off: nothing')
+call_at(0x3055e50, 0, 0, 0); call('jeff_frame')
+land(reeling=False); land(); land(knock=True)
+check(imp_state() == 1, 'on again')
+gui()
+call_at(0x3055e50, 0, 0, 0x400)
+gui()
+check(imp_state() == 0 and not app_surf['enabled'], 'switching it off mid-way stops it and puts application_surface back')
+call_at(0x3055e50, 0, 0, 0); call('jeff_frame')
+land(reeling=False); land(); land(knock=True)
+gui()
+state['test_room'] = 7
+gui()
+check(imp_state() == 0 and not app_surf['enabled'], 'a new room cancels it, application_surface back off')
+state.pop('test_room')
+glob.set('game_gm', 2.0); call('jeff_frame')
+land(reeling=False); land(); land(knock=True)
+check(imp_state() == 0, 'online: no impact frames')
+glob.set('game_gm', 1.0); call('jeff_frame')
+
+call_at(0x3055e50, 0, 0, 0x200); call('jeff_frame')
+call('blood_draw', match.ptr, match.ptr)
+rv_write(hp_slot, 900); rv_write(damage_slot, 80); rv_write(victim_ref, cpu.id)
+call('combat_subtract', hp_slot, damage_slot, victim_ref, hit_args, 2)
+calls.clear(); call('blood_draw', match.ptr, match.ptr)
+check(not [x for x in calls if x[0] == 'rect'], 'Blood switched off: no blood')
+call_at(0x3055e50, 0, 0, 0); call('jeff_frame')
+call('combat_subtract', hp_slot, damage_slot, victim_ref, hit_args, 2)
+calls.clear(); call('blood_draw', match.ptr, match.ptr)
+check(len([x for x in calls if x[0] == 'rect']) > 30, 'on again: a heavy hit sprays plenty')
+cpu.set('plr_hp', 900); human.set('plr_hp', 900)
+for c_ in (human, cpu): c_.set('is_hurt', 0)
+state.pop('cam')
 
 state['test_room'] = 92
 cpu.set('plr_hp', 1e30)

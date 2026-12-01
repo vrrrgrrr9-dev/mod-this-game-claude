@@ -16,11 +16,15 @@
  * victim's feet line) they splat into a flat stain that darkens and fades. A fine mist hangs for a
  * moment at the wound; heavy hits add a few heavier gobs.
  *
+ * Heavy hits also leave the wound pumping for a few frames (a gush that follows the fighter).
+ *
  * Purely visual and offline only: nothing here touches the match, and online it does nothing at all.
+ * The Cheats panel's Blood switch turns it off (FX_BLOOD_OFF).
  */
 #include "fight.h"
 
-#define N_DROP 640
+#define N_DROP 1024
+#define N_GUSH 8
 #define OBJ_CONTROL_GAME 28
 #define OBJ_PLAYER_CONTROL 431
 enum { DR_SPRAY, DR_MIST, DR_GOB, DR_STAIN };
@@ -32,6 +36,9 @@ typedef struct {
 
 static Drop g_drop[N_DROP];
 static int g_drop_head;
+/* after a heavy hit the wound keeps pumping for a few frames: a gush follows the fighter */
+typedef struct { int id; short left; signed char dir; unsigned char power; } Gush;
+static Gush g_gush[N_GUSH];
 static int g_blood_room = -1000;
 static unsigned g_brng = 0x6b8b4567u;
 
@@ -77,8 +84,22 @@ static int attacker_side(CInstance *victim, CInstance *controller, float vx) {
     return side;
 }
 
+/* one burst of droplets from a wound: a cone, mostly away from the attacker and up */
+static void spray(float cx, float cy, float y, int dir, float heavy, int n, float speed) {
+    for (int i = 0; i < n; i++) {
+        Drop *d = drop_new(DR_SPRAY);
+        float a = bfrand(-0.45f, 1.25f), sp = speed * bfrand(1.1f, 3.8f + 3.0f * heavy);
+        d->x = cx + bfrand(-2, 2); d->y = cy + bfrand(-6, 6);
+        d->vx = dir * sp * bcos(a); d->vy = -sp * bsin(a);
+        d->floor_y = y + bfrand(-1, 3);
+        d->size = (brnd() % 3 == 0) ? 2 : 1;
+        d->tone = (unsigned char)(brnd() % 3);
+        d->life = 400;
+    }
+}
+
 void blood_hit(const RValue *victim_ref, double damage) {
-    if (online_mode() || !(damage > 0) || damage > 1e12) return;
+    if (!local_fx_enabled(FX_BLOOD_OFF) || !(damage > 0) || damage > 1e12) return;
     CInstance *controller = fight_instance(victim_ref);
     if (!controller) return;
     CInstance *f = fight_instance(var_slot_r(controller, g_VAR_plr_child.id));
@@ -91,31 +112,43 @@ void blood_hit(const RValue *victim_ref, double damage) {
     double maxhp = fight_get(controller, &g_VAR_plr_maxhp);
     float frac = maxhp > 0 && maxhp < 1e12 ? (float)(damage / maxhp) : 0.03f;
     float heavy = bclamp(frac * 12, 0, 1);              /* ~8 % of the bar or more = a heavy hit */
-    int n = 4 + (int)(heavy * 40);                      /* a poison tick spits a few, a heavy blow sprays */
     float cy = y - bfrand(20, 32), cx = x + dir * bfrand(1, 5);
-    for (int i = 0; i < n; i++) {                        /* the spray: a cone, mostly away and up */
-        Drop *d = drop_new(DR_SPRAY);
-        float a = bfrand(-0.35f, 1.15f), sp = bfrand(1.2f, 3.6f + 2.6f * heavy);
-        d->x = cx + bfrand(-2, 2); d->y = cy + bfrand(-5, 5);
-        d->vx = dir * sp * bcos(a); d->vy = -sp * bsin(a);
-        d->floor_y = y + bfrand(-1, 3);
-        d->size = (brnd() % 4 == 0) ? 2 : 1;
-        d->tone = (unsigned char)(brnd() % 3);
-        d->life = 400;
-    }
-    for (int i = 0; i < 3 + (int)(heavy * 8); i++) {    /* mist at the wound */
+    spray(cx, cy, y, dir, heavy, 8 + (int)(heavy * 64), 1);   /* a poison tick spits, a heavy blow sprays */
+    for (int i = 0; i < 4 + (int)(heavy * 10); i++) {   /* mist at the wound */
         Drop *d = drop_new(DR_MIST);
         d->x = cx + bfrand(-3, 3); d->y = cy + bfrand(-4, 4);
-        d->vx = dir * bfrand(0.2f, 1.2f); d->vy = -bfrand(0, 0.6f);
+        d->vx = dir * bfrand(0.2f, 1.3f); d->vy = -bfrand(0, 0.7f);
         d->size = (unsigned char)(1 + brnd() % 2);
-        d->life = (short)(10 + brnd() % 8);
+        d->life = (short)(10 + brnd() % 10);
     }
-    for (int i = 0; i < (int)(heavy * 4); i++) {        /* heavy hits: a few gobs */
+    for (int i = 0; i < (int)(heavy * 7 + 0.5f); i++) {  /* gobs */
         Drop *d = drop_new(DR_GOB);
         d->x = cx; d->y = cy + bfrand(-3, 3);
-        d->vx = dir * bfrand(0.6f, 2.2f); d->vy = -bfrand(0.5f, 2.4f);
+        d->vx = dir * bfrand(0.5f, 2.6f); d->vy = -bfrand(0.5f, 2.8f);
         d->floor_y = y + bfrand(0, 3);
-        d->size = 3; d->tone = 2; d->life = 400;
+        d->size = (unsigned char)(2 + brnd() % 2); d->tone = 2; d->life = 400;
+    }
+    if (heavy > 0.35f) {                                 /* the wound keeps pumping for a moment */
+        Gush *g = &g_gush[0];
+        for (int i = 1; i < N_GUSH; i++) if (g_gush[i].left < g->left) g = &g_gush[i];
+        g->id = (int)fight_builtin(f, &g_VAR_id);
+        g->left = (short)(8 + heavy * 18);
+        g->dir = (signed char)dir;
+        g->power = (unsigned char)(heavy * 255);
+    }
+}
+
+static void gush_step(void) {
+    for (int i = 0; i < N_GUSH; i++) {
+        Gush *g = &g_gush[i];
+        if (g->left <= 0) continue;
+        CInstance *f = g->id >= 100000 ? YYGML_FindInstance(g->id) : 0;
+        if (!f) { g->left = 0; continue; }
+        float x = (float)fight_builtin(f, &g_VAR_x), y = (float)fight_builtin(f, &g_VAR_y);
+        if (!bfinite(x) || !bfinite(y)) { g->left = 0; continue; }
+        float heavy = g->power / 255.0f, fade = bclamp(g->left / 12.0f, 0.3f, 1);
+        spray(x + g->dir * 2, y - bfrand(22, 28), y, g->dir, heavy * 0.5f, 1 + (int)(heavy * 3 * fade), 0.75f);
+        g->left--;
     }
 }
 
@@ -153,9 +186,9 @@ static void blood_step(void) {
             float sp = d->vx < 0 ? -d->vx : d->vx;
             d->kind = DR_STAIN;
             d->y = d->floor_y;
-            d->w = d->size + 1 + bclamp(sp * 1.2f, 0, 4);
+            d->w = d->size + 1 + bclamp(sp * 1.6f, 0, 6);
             d->x -= d->vx > 0 ? 0 : d->w - d->size;
-            d->t = 0; d->life = (short)(150 + brnd() % 90);
+            d->t = 0; d->life = (short)(260 + brnd() % 160);
         }
     }
 }
@@ -176,12 +209,23 @@ static CInstance *first_of(CInstance *s, int obj) {
     return c;
 }
 
+/* One instance draws the frame's effects: the match controller, or the first fighter controller in modes
+   without one (both carry the events; everyone else returns at once). */
+bool fx_frame_host(CInstance *s) {
+    if (!s) return false;
+    if ((int)fight_builtin(s, &g_VAR_object_index) == OBJ_CONTROL_GAME) return true;
+    return count_of(s, OBJ_CONTROL_GAME) == 0 && first_of(s, OBJ_PLAYER_CONTROL) == s;
+}
+
 /* Draw End of the match controller (o_control_game) and of the fighters' controllers */
 void blood_draw(CInstance *s, CInstance *o) {
     (void)o;
-    if (online_mode()) { if (g_blood_room != -1000) { for (int i = 0; i < N_DROP; i++) g_drop[i].on = 0; g_blood_room = -1000; } return; }
-    if ((int)fight_builtin(s, &g_VAR_object_index) != OBJ_CONTROL_GAME &&
-        (count_of(s, OBJ_CONTROL_GAME) > 0 || first_of(s, OBJ_PLAYER_CONTROL) != s)) return;
+    if (!local_fx_enabled(FX_BLOOD_OFF)) {               /* online, or switched off: none, and none kept */
+        for (int i = 0; i < N_DROP; i++) g_drop[i].on = 0;
+        for (int i = 0; i < N_GUSH; i++) g_gush[i].left = 0;
+        return;
+    }
+    if (!fx_frame_host(s)) return;
     RValue room = rv_undef();
     GV_Room(s, ARRAY_INDEX_NONE, &room);
     int kind = room.kind & KIND_MASK;                    /* this runner hands rooms out as typed refs */
@@ -190,9 +234,13 @@ void blood_draw(CInstance *s, CInstance *o) {
     rv_free(&room);
     if (rm != g_blood_room) {                            /* a new fight: start clean */
         for (int i = 0; i < N_DROP; i++) g_drop[i].on = 0;
+        for (int i = 0; i < N_GUSH; i++) g_gush[i].left = 0;
         g_blood_room = rm;
     }
-    if (!(g_pGlobal && fight_get(g_pGlobal, &g_VAR_game_freeze) > 0.5)) blood_step();   /* paused: hold still */
+    if (!(g_pGlobal && fight_get(g_pGlobal, &g_VAR_game_freeze) > 0.5)) {   /* paused: hold still */
+        gush_step();
+        blood_step();
+    }
     int drawn = 0;
     for (int pass = 0; pass < 2; pass++)                 /* stains under the flying drops */
         for (int i = 0; i < N_DROP; i++) {
@@ -205,7 +253,8 @@ void blood_draw(CInstance *s, CInstance *o) {
             YYGML_draw_set_alpha(al);
             float sz = d->size;
             if (d->kind == DR_STAIN) {
-                YYGML_draw_rectangle(d->x, d->y - 1, d->x + d->w - 1, d->y - 1, false);
+                float h = d->size >= 2 ? 2 : 1;          /* gobs leave thicker pools */
+                YYGML_draw_rectangle(d->x, d->y - h, d->x + d->w - 1, d->y - 1, false);
             } else if (d->kind == DR_MIST) {
                 float g = sz + d->t * 0.12f;
                 YYGML_draw_rectangle(d->x - g * 0.5f, d->y - g * 0.5f, d->x + g * 0.5f, d->y + g * 0.5f, false);

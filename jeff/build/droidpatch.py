@@ -62,8 +62,9 @@ PATCH = [('o_plr_custom', {(3, 0): (0xe7f, 'gml_Object_o_plr_custom_Step_0'),
          # o_control_game = the match controller: Draw End draws the blood (blood.c); the fighters'
          # controllers (o_player_control) carry the same Draw End for modes without a match
          # controller (blood.c lets only one host draw)
-         ('o_control_game', {}, {8: [(73, 0xe8e)]}),
-         ('o_player_control', {}, {8: [(73, 0xe8e)]})]
+         # Draw GUI End (75) on both plays the impact frames (impact.c)
+         ('o_control_game', {}, {8: [(73, 0xe8e), (75, 0xe8f)]}),
+         ('o_player_control', {}, {8: [(73, 0xe8e), (75, 0xe8f)]})]
 
 SHADER_FIX = (b'min( 0.25, dot( B,B ) ', b'clamp(dot(B,B),.01,.25')
 

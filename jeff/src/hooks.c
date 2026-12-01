@@ -92,8 +92,9 @@ void creator_appearance_item_buy(CInstance *, CInstance *);
 void creator_appearance_item_draw(CInstance *, CInstance *);
 
 void blood_draw(CInstance *, CInstance *);
+void impact_gui(CInstance *, CInstance *);
 
-static YYCodeFunc g_funcs[MOD_FUNC_COUNT + 42];
+static YYCodeFunc g_funcs[MOD_FUNC_COUNT + 43];
 
 void creator_stock_event(int code, CInstance *s, CInstance *o) {
     if (code >= 0 && code < MOD_FUNC_COUNT && g_funcs[code].func)
@@ -158,6 +159,7 @@ void jeff_initllvm(char *vars) {
     add(&n, "gml_Object_o_creator_item_Mouse_4", (void *)creator_appearance_item_buy);       /* 0xe8c */
     add(&n, "gml_Object_o_creator_item_Draw_0", (void *)creator_appearance_item_draw);       /* 0xe8d */
     add(&n, "gml_Object_o_control_game_Draw_73", (void *)blood_draw);                       /* 0xe8e */
+    add(&n, "gml_Object_o_control_game_Draw_75", (void *)impact_gui);                       /* 0xe8f */
     *(YYCodeFunc **)(vars + 0x28) = g_funcs;
     *(int *)(vars + 0x14) = n;
 }
@@ -363,18 +365,30 @@ bool local_cheat_enabled(unsigned bit) {
     return !online_mode() && (__atomic_load_n(&coco_cheat_word, __ATOMIC_ACQUIRE) & bit) != 0;
 }
 
+/* The Cheats panel's own switches after the nine Coco ones: Blood (bit 9) and Impact Frames (bit 10),
+   sent set when switched OFF (ModSettings.OFF_BITS), so they are on by default. They never reach the
+   Coco word (its code knows bits 0..8 only); local fights only, like everything they drive. */
+#define FX_BITS (FX_BLOOD_OFF | FX_IMPACT_OFF)
+static unsigned g_fx_off;
+bool local_fx_enabled(unsigned off_bit) {
+    return !online_mode() && (__atomic_load_n(&g_fx_off, __ATOMIC_ACQUIRE) & off_bit) == 0;
+}
+
 static void cheats_put(unsigned v) { __atomic_store_n(&coco_cheat_word, v, __ATOMIC_RELEASE); }
 
 /* JNI: void TransferBridge.nativeSetCheats(int) - the dialog's switches */
 void jeff_cheats_set(void *env, void *cls, int mask) {
     (void)env; (void)cls;
+    __atomic_store_n(&g_fx_off, (unsigned)mask & FX_BITS, __ATOMIC_RELEASE);
     unsigned m = (unsigned)mask & CHEAT_BITS;
     __atomic_store_n(&g_cheats_user, m, __ATOMIC_RELEASE);
     cheats_put(__atomic_load_n(&g_cheats_online, __ATOMIC_ACQUIRE) ? (m & ONLINE_SWITCHES) : m);
 }
 
 /* once a frame, on the game thread, before the frame's events run */
+unsigned g_mod_frames;                       /* frames, one per RunnerJNILib.Process (impact.c's clock) */
 void jeff_frame(void) {
+    g_mod_frames++;
     int on = online_mode();
     __atomic_store_n(&g_cheats_online, on, __ATOMIC_RELEASE);
     unsigned user = __atomic_load_n(&g_cheats_user, __ATOMIC_ACQUIRE);

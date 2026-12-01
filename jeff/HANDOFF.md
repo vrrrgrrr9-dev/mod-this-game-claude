@@ -15,6 +15,33 @@ Scratch root: `S=/tmp/claude-0/-home-user-mod-this-game-claude/51a3ce15-244d-502
 - Run python art/move scripts WITHOUT `-I` (they import sibling modules): `$S/venv/bin/python art/grey/moves.py <out.h>`.
 - Deliverables go in `$S/deliver`. Last shipped: `WOTU_COCO69_Jeff_Scyther_Grey_v10.apk`.
 
+## v21 (impact frames, more blood, Blood / Impact Frames switches) — BUILT
+User: "add more blood and a toggle on/off for it in cheats ... add impact frames to ... extremely strong
+strikes ... takes a picture of the frame and immediately makes it an impact frame ... toggle button too", then
+"the impact frame happens after a full combo".
+- Switches: `ModSettings.java` LABELS + "Blood", "Impact Frames" = bits 9 / 10, stored as OFF bits
+  (`OFF_BITS`) so old saved masks keep them on. Native: `jeff_cheats_set` keeps bits 0..8 for the Coco word,
+  bits 9/10 in `g_fx_off`; `local_fx_enabled(FX_BLOOD_OFF / FX_IMPACT_OFF)` (fight.h) = local + switch on.
+  Java built with downloaded android.jar (platform-33), ecj 3.33.0, r8 8.5.35 ($S/atools); the rebuilt dex
+  matched the shipped one class-for-class before the change.
+- Blood (`blood.c`): 8+64h spray, 4+10h mist, gobs, 1024-drop pool, gushes (N_GUSH) that follow the
+  fighter for 8-26 frames after heavy hits, 2-px pools from gobs, stains 260-420 frames.
+- Impact (`impact.c` engine side, `impact_art.c` pixels - also built for the host previews):
+  combat_collision -> impact_hit_begin/end around scr_collision_hitmask; combat_subtract -> impact_hit_landed.
+  Streak per victim (attacker, reeling = is_hurt/is_onair/is_fallen, gap <= 75 frames of g_mod_frames).
+  Finisher: hits >= 3 and (can_knock | vforce <= -6 | |hforce| >= 9 | KO), or KO and hits >= 2.
+  Host: Draw GUI End (code 0xe8f) on o_control_game / first o_player_control (`fx_frame_host`, blood.c).
+  ARMED frame: white flash, application_surface ON (o_init turns it off: F_AppSurfaceIsEnabled saved),
+  sounds 162/163 + 13 (KO 464). CAPTURE frame: camera view -> w,h <= 640x360; 3 surfaces + 6 buffers kept;
+  calibrate byte order/row order once (red top row); scene = app surface stretched; cutouts = event_perform
+  (ev_draw) of each fighter through camera_apply on clear surfaces; compose; buffer_set_surface; app surface
+  restored. SHOWING: dur = 18 + 12 power (+14 KO); negative 2 frames, ink A/B every 2, push 1.02-1.07 and a
+  dying shake, last 7 frames zoom back to the live spot while fading; "N HITS" / "K.O." captions.
+  BUG CAUGHT BY TESTS: zero-initialised RValue handles look like id 0 (a real game buffer) -> g_handles_ready.
+- Tests: emu_test 516/516 ([34c] runs the real ARM capture/compose on a 120x60 camera - the emulator is too
+  slow at 600x300); `tests/fuzz_impact.py` (switches, online, room changes, lost surfaces) clean;
+  `tests/fuzz_zombie.py` and `$S/tools2/fuzz.py` clean. Host previews: `$S/impact/preview.py` (real sprites).
+
 ## v20.2 (online select: stale added fighters, card ID field) — BUILT
 User screenshot (online select, Ping 286): Coco, Reality Slicer, Green Nature, Solar Coco, Jeff, Black Holing
 Scyther, then "Grey" x4. Causes: (1) `global.charord` lasts the session; `charsel_add` puts 1005..1011 in it at

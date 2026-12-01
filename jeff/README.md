@@ -1,5 +1,28 @@
 # Jeff, Black Holing Scyther and Grey — new fighters for the WOTU Coco mod
 
+## v21 Impact frames, more blood, two new switches
+
+- **Impact frames:** the blow that finishes a full combo freezes into a stylized picture of that
+  moment, every time, in local fights. A combo is a run of hits on a reeling opponent (hurt, airborne
+  or down, under 1.25 s apart). The finisher is the third or later hit that knocks down or launches,
+  or a KO that ends a run of two or more. That matches how the game's own combos end: Erbito's chains
+  go plain hit, plain hit, then a knockdown.
+  - The game captures the actual frame and draws the attacker and the victim again on their own for
+    their exact outlines. It then builds a white flash, a negative, and two alternating "ink" frames.
+  - Each ink frame is a close-up on the impact with focus lines thrown the way the victim flies, a
+    jagged burst in the attacker's hit colour, the victim lit white, and the attacker as a black
+    silhouette with a rim light. A KO turns it red, with cracks.
+  - Longer, heavier combos give a bigger burst and a longer hold. The hit count shows in the corner,
+    plus "K.O." on a finishing blow. It ends by zooming back out into the fight.
+  - Heavy-hit sounds play with it; a KO uses the game's own KO impact sound.
+- **More blood:** denser sprays, more gobs, thicker and longer-lasting pools, and after a heavy hit
+  the wound keeps pumping for a moment.
+- **Cheats panel:** new **Blood** and **Impact Frames** switches. Both are on by default, and older
+  saved settings keep them on. Like the rest of the mod's effects, they never run online.
+
+The Java side (`classes5.dex`) changed: build it with `jeff/build/build_android.py` (needs
+`android.jar`, `ecj.jar` and `r8.jar`) and pass it as `classes5.dex=`.
+
 ## v20.2 Online character select fixes
 
 - **Grey shown four times online:** the character list lasts the whole session. A local character

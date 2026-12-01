@@ -144,7 +144,7 @@ RValue *combat_plr_step(CInstance *s, CInstance *o, RValue *ret, int count, RVal
 }
 
 /* The original collision routine checks position, teams, guard and hit immunity timers. */
-RValue *combat_collision(CInstance *s, CInstance *o, RValue *ret, int count, RValue **args) {
+static RValue *collision_body(CInstance *s, CInstance *o, RValue *ret, int count, RValue **args) {
     if (!s || count < 2 || !args || online_mode()) return stock_collision(s, o, ret, count, args);
 
     CInstance *fighter = fight_instance(args[1]);
@@ -172,13 +172,28 @@ RValue *combat_collision(CInstance *s, CInstance *o, RValue *ret, int count, RVa
     return result;
 }
 
+/* scr_collision_hitmask(hitbox, fighter): every landed hit passes here (impact.c watches for combo finishers) */
+RValue *combat_collision(CInstance *s, CInstance *o, RValue *ret, int count, RValue **args) {
+    bool watch = s && count >= 2 && args && !online_mode();
+    if (watch) impact_hit_begin(fight_instance(args[0]), fight_instance(args[1]));
+    RValue *result = collision_body(s, o, ret, count, args);
+    if (watch) impact_hit_end();
+    return result;
+}
+
 /* These subtraction sites run after the stock collision checks accept the hit. */
 RValue *combat_subtract(RValue *hp, const RValue *damage, const RValue *victim_ref) {
     if (numeric(damage) && rv_num(damage) > 0) blood_hit(victim_ref, rv_num(damage));
+    bool protect = false;
     if (numeric(damage) && rv_num(damage) > 0 && local_cheat_enabled(CHEAT_INFINITE_HP)) {
         CInstance *victim = fight_instance(victim_ref);
-        if (fight_local_human(victim)) return hp;
+        protect = fight_local_human(victim);
     }
+    if (numeric(damage) && rv_num(damage) > 0) {
+        double before = numeric(hp) ? rv_num(hp) : 1;
+        impact_hit_landed(fight_instance(victim_ref), rv_num(damage), !protect && before > 0 && before - rv_num(damage) <= 0);
+    }
+    if (protect) return hp;
     return subtract_rvalue(hp, damage);
 }
 

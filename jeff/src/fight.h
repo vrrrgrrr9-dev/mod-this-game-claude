@@ -18,6 +18,8 @@ enum {
 
 int online_mode(void);
 bool local_cheat_enabled(unsigned bit);
+enum { FX_BLOOD_OFF = 1u << 9, FX_IMPACT_OFF = 1u << 10 };   /* Cheats panel: set = switched off */
+bool local_fx_enabled(unsigned off_bit);                     /* local fight and that switch on */
 CInstance *fight_instance(const RValue *value);
 CInstance *fight_parent(CInstance *fighter);
 bool fight_local_human(CInstance *controller);
@@ -29,6 +31,10 @@ double fight_builtin(CInstance *instance, const YYVAR *var);
 void fight_set_builtin(CInstance *instance, const YYVAR *var, double number);
 int fight_local_feedback(CInstance *controller);
 void blood_hit(const RValue *victim_ref, double damage);      /* blood.c: a hit landed (local fights) */
+bool fx_frame_host(CInstance *s);      /* blood.c: o_control_game, or the first o_player_control without one */
+void impact_hit_begin(CInstance *hitbox, CInstance *victim_fighter);  /* impact.c: scr_collision_hitmask starts */
+void impact_hit_end(void);
+void impact_hit_landed(CInstance *victim_controller, double damage, bool ko);   /* combat_subtract */
 
 void creator_step_before(CInstance *s);
 void creator_step_after(CInstance *s);
