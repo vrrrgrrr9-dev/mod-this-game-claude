@@ -399,9 +399,10 @@ bool local_fx_enabled(unsigned off_bit) {
     return !online_mode() && (__atomic_load_n(&g_fx_off, __ATOMIC_ACQUIRE) & off_bit) == 0;
 }
 
-/* The mod's own cheats after those: Instant Powers (bit 11), set when switched ON (off by default).
-   Like the Coco ones they do nothing online (combat.c also checks for a local fight). */
-#define MOD_CHEAT_BITS MOD_CHEAT_INSTANT_POWERS
+/* The mod's own cheats after those: Instant Powers (bit 11) and Mana Regen (bit 12), set when switched
+   ON (off by default). Like the Coco fight cheats they do nothing online (combat.c also checks for a
+   local fight). */
+#define MOD_CHEAT_BITS (MOD_CHEAT_INSTANT_POWERS | MOD_CHEAT_MANA_REGEN)
 static unsigned g_mod_cheats;
 bool local_mod_cheat(unsigned bit) {
     return !online_mode() && (__atomic_load_n(&g_mod_cheats, __ATOMIC_ACQUIRE) & bit) != 0;

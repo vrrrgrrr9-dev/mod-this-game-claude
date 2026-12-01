@@ -15,7 +15,16 @@ Scratch root: `S=/tmp/claude-0/-home-user-mod-this-game-claude/51a3ce15-244d-502
 - Run python art/move scripts WITHOUT `-I` (they import sibling modules): `$S/venv/bin/python art/grey/moves.py <out.h>`.
 - Deliverables go in `$S/deliver`. Last shipped: `WOTU_COCO69_Jeff_Scyther_Grey_v10.apk`.
 
-## v25 (comment requests: Instant Powers, unlocks online, impact frames) — BUILT
+## v25.1 (Mana Regen) — BUILT
+User: "Infinite mana worked, make a system that does mana replenishment infinitely".
+- Cheats panel bit 12 `Mana Regen` (ON bit, default off; ModSettings LABELS[12], fight section after Infinite Mana).
+  combat.c `regen_mana` (combat_plr_step, after the stock step, local human only, skipped when Infinite Mana is on):
+  +0.5 x global.deltatime a frame (scr_plr_step's own charge rate: `plr_energy += 0.5 * deltatime` while key_charge
+  is held, decompiled c_plrstep.c ~2140) up to plr_maxenergy; a drop in plr_energy (spent) starts a 30-frame wait.
+  Per-controller state `Regen regen[8]` keyed by instance id (stalest slot reused), once a frame by g_mod_frames.
+  `fight_delta()` (combat.c) is now shared with impact.c's playback clock.
+- Tests: emu_test [42].
+
 User sent YouTube comments ("See? Please do their requests"), then: "Follow what the comments say (not the
 100 something one though)" -> skip wendyarroyo292's Hakai / "poder al 100" / items request.
 - Instant Powers (PedroEmanuel-b7f: "cancel power animations"): Cheats panel bit 11 (an ON bit, default off).

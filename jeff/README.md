@@ -1,5 +1,17 @@
 # Jeff, Black Holing Scyther and Grey — new fighters for the WOTU Coco mod
 
+## v25.1 Mana Regen
+
+- **New cheat: Mana Regen** (Cheats panel, under Infinite Mana; off by default, local fights only).
+  Your mana refills by itself, for ever. Spend some on a power and, half a second later, the bar
+  starts coming back at the game's own charging speed: 30 a second, a full bar of 100 in about
+  3.3 s. Holding charge still adds its own on top. Unlike Infinite Mana, the bar does go down when
+  you use a power, then fills back up. With Infinite Mana on as well, the bar just stays full.
+- Like the other fight cheats it is off online. It is timed with the game's delta time, so it
+  refills just as fast on a phone running at 30 fps.
+
+The Java side changed again (the new switch): rebuild `classes5.dex`.
+
 ## v25 Instant Powers, unlocks online, shorter impact frames
 
 Requests from the comments on the impact-frame video:

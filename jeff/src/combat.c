@@ -112,6 +112,49 @@ static void refill_mana(CInstance *controller) {
         fight_set(controller, &g_VAR_plr_energy, max);
 }
 
+/* the game's own pacing (scr_set_deltatime): 1 a frame at 60 fps, 2 at 30, clamped as the game does */
+float fight_delta(void) {
+    double d = g_pGlobal ? fight_get(g_pGlobal, &g_VAR_deltatime) : 1;
+    return d >= 0.25 && d <= 3 ? (float)d : 1.0f;
+}
+
+/* ---- Mana Regen (Cheats panel bit 12; the local player in a local fight) -------------------------
+   The bar refills by itself, for ever: half a second after mana was last spent it comes back at the
+   game's own charging speed (scr_plr_step adds 0.5 x global.deltatime a frame while the charge key is
+   held: 30 a second, a bar of 100 in 3.3 s), and charging still adds its own on top. Infinite Mana, if it
+   is on too, simply keeps the bar full. Once a frame per controller (g_mod_frames), however many
+   fighters' steps name it. */
+enum { REGEN_DELAY = 30, REGEN_SLOTS = 8 };
+#define REGEN_RATE 0.5
+extern unsigned g_mod_frames;                /* hooks.c: one per frame */
+typedef struct { int id; unsigned frame; double last; float wait; } Regen;   /* a controller's regen state */
+static Regen regen[REGEN_SLOTS];
+
+static void regen_mana(CInstance *controller) {
+    double max = fight_get(controller, &g_VAR_plr_maxenergy), now = fight_get(controller, &g_VAR_plr_energy);
+    if (!(max > 0 && max < 1e9) || !(now == now) || now < -1e9) return;
+    int id = (int)fight_builtin(controller, &g_VAR_id), pick = 0;
+    for (int i = 0; i < REGEN_SLOTS; ++i) {
+        if (regen[i].id == id) { pick = i; break; }
+        if (g_mod_frames - regen[i].frame > g_mod_frames - regen[pick].frame) pick = i;   /* else the stalest */
+    }
+    if (regen[pick].id != id) regen[pick] = (Regen){ .id = id, .frame = g_mod_frames - 1, .last = now };
+    if (regen[pick].frame == g_mod_frames) return;              /* this frame's share is done */
+    regen[pick].frame = g_mod_frames;
+    float dt = fight_delta();
+    if (now < regen[pick].last - 1e-9) {                        /* just spent: wait a moment */
+        regen[pick].last = now; regen[pick].wait = REGEN_DELAY;
+        return;
+    }
+    regen[pick].last = now;
+    if (regen[pick].wait > 0) { regen[pick].wait -= dt; return; }
+    if (now >= max) return;
+    double next = now + REGEN_RATE * dt;
+    if (next > max) next = max;
+    fight_set(controller, &g_VAR_plr_energy, next);
+    regen[pick].last = next;
+}
+
 int fight_local_feedback(CInstance *controller) {
     if (!online_mode() && feedback_remaining && feedback_controller == controller)
         return no_knockback ? 1 : -1;
@@ -209,6 +252,8 @@ RValue *combat_plr_step(CInstance *s, CInstance *o, RValue *ret, int count, RVal
     if (mana && fight_parent(s) == controller) refill_mana(controller);
     if (controller && fight_parent(s) == controller && local_mod_cheat(MOD_CHEAT_INSTANT_POWERS))
         instant_powers_step(s, controller);
+    if (controller && !mana && fight_parent(s) == controller && local_mod_cheat(MOD_CHEAT_MANA_REGEN))
+        regen_mana(controller);
     return result;
 }
 

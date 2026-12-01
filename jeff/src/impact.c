@@ -444,12 +444,6 @@ static void draw_frame(CInstance *s) {
     }
 }
 
-/* the game's own pacing (scr_set_deltatime): 1 a frame at 60 fps, 2 at 30, clamped like the game does */
-static float frame_step(void) {
-    double d = g_pGlobal ? fight_get(g_pGlobal, &g_VAR_deltatime) : 1;
-    return d >= 0.25 && d <= 3 ? (float)d : 1.0f;
-}
-
 static void stop(CInstance *s) {
     if (g_imp.we_enabled) app_surface(s, false);
     g_imp.we_enabled = false;
@@ -493,7 +487,7 @@ void impact_gui(CInstance *s, CInstance *o) {
     }   /* fall through: show the first frame now */
     case IMP_SHOWING:
         draw_frame(s);
-        g_imp.tf += frame_step();
+        g_imp.tf += fight_delta();
         g_imp.t = (int)g_imp.tf;
         if (g_imp.t >= g_imp.dur) stop(s);
         return;

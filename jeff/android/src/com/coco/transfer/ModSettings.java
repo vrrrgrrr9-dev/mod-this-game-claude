@@ -24,12 +24,13 @@ final class ModSettings {
         "Infinite Mana", "No Skill Cooldown", "Chicken Characters",
         "Infinite Money", "Everything Unlocked", "Infinite XP",
         "Infinite HP & One-Tap KO", "Absolute Immunity", "Infinite Dash & Jump",
-        "Blood", "Impact Frames", "Instant Powers"
+        "Blood", "Impact Frames", "Instant Powers", "Mana Regen"
     };
     private static final int VALID_MASK = (1 << LABELS.length) - 1;
     /** Blood and Impact Frames (local fights only) are ON while their bit is clear, so a mask saved
      *  before these switches existed keeps them on. The Coco switches are bits 0..8; Instant Powers
-     *  (bit 11, a power fires at once and the fighter is free while it flies) is off by default. */
+     *  (bit 11, a power fires at once and the fighter is free while it flies) and Mana Regen (bit 12,
+     *  the bar refills by itself after mana is spent) are off by default. */
     private static final int OFF_BITS = (1 << 9) | (1 << 10);
     /** What the panel shows, in order: the effects first, then the fight cheats (local fights only:
      *  online the native code keeps them off), then the unlocks (they work online too). */
@@ -38,7 +39,7 @@ final class ModSettings {
     };
     private static final int[][] SECTIONS = {
         {9, 10},
-        {0, 1, 11, 6, 7, 8},
+        {0, 12, 1, 11, 6, 7, 8},
         {2, 4, 3, 5},
     };
     private static final int[][] PALETTES = {

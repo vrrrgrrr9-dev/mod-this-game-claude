@@ -75,7 +75,7 @@ for f in range(int(FRAMES)):
     elif r < 0.008: state['test_room'] = rng.choice([0, 3, 92])
     elif r < 0.010: match.set('match_over', 1 - match.get('match_over'))
     elif r < 0.012: call2('jeff_frame')
-    elif r < 0.014: call2('jeff_cheats_set', 0, 0, rng.choice([0, 0x800, 0x801]))   # Instant Powers flipped mid-fight
+    elif r < 0.014: call2('jeff_cheats_set', 0, 0, rng.choice([0, 0x800, 0x801, 0x1000, 0x1800]))   # Instant Powers / Mana Regen flipped
     for F in fighters:
         ch, ctrl = F['ch'], F['ctrl']
         if rng.random() < 0.008:                                            # hit: a short stun

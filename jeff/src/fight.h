@@ -20,8 +20,9 @@ int online_mode(void);
 bool local_cheat_enabled(unsigned bit);
 enum { FX_BLOOD_OFF = 1u << 9, FX_IMPACT_OFF = 1u << 10 };   /* Cheats panel: set = switched off */
 bool local_fx_enabled(unsigned off_bit);                     /* local fight and that switch on */
-enum { MOD_CHEAT_INSTANT_POWERS = 1u << 11 };                /* Cheats panel: set = switched on */
+enum { MOD_CHEAT_INSTANT_POWERS = 1u << 11, MOD_CHEAT_MANA_REGEN = 1u << 12 };   /* Cheats panel: set = switched on */
 bool local_mod_cheat(unsigned bit);                          /* not online and that switch on */
+float fight_delta(void);                   /* combat.c: global.deltatime (1 a frame at 60 fps, 2 at 30), clamped */
 bool instant_powers(CInstance *fighter);   /* combat.c: Instant Powers is on for this fighter (its local player, a local fight) */
 void instant_powers_step(CInstance *fighter, CInstance *controller);   /* combat.c: stock and Creator fighters */
 CInstance *fight_instance(const RValue *value);
