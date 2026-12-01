@@ -63,8 +63,17 @@
 #define N_ORB 16
 #define N_DRONE 4
 #define N_GHOST 4
+#define N_PART 160
+#define N_BOLT 12
+#define N_DECAL 10
+#define C_SMOKE RGB(70, 78, 76)
+#define C_DUST RGB(150, 140, 118)
+#define C_CHAR RGB(14, 22, 18)
 
 enum { MV_NONE, MV_SAW, MV_STOMP, MV_DIVE, MV_RAIL, MV_DRONES, MV_ULT, MV_CHARGE, MV_GRAB, MV_OD, MV_WIN };
+/* particles: sparks (streaks, bounce), armour chips (tumble, bounce), smoke, thruster exhaust, dust, plasma motes */
+enum { PT_SPARK, PT_CHIP, PT_SMOKE, PT_EXHAUST, PT_DUST, PT_PLASMA };
+enum { DC_SCORCH, DC_CRACK };                     /* floor decals: a burn, cracks - both glow, then cool */
 enum { ORB_SHOT, ORB_BOLT, ORB_SUPPORT };
 /* ORBITAL JUDGMENT: lock-on, the orbit cutaway, the pillar's hits, the blow, the fade */
 enum { ULT_ORBIT = 44, ULT_STRIKE = 104, ULT_TICK0 = 108, ULT_BLOW = 172, ULT_FADE = 188, ULT_END = 200 };
@@ -79,6 +88,9 @@ enum { GR_FIRE_T = 7, GR_FLY_MAX = 16, GR_REEL_T = 8, GR_LIFT_T = 14 };
 typedef struct { int on, t, a, tpf, add, col; float x, y, xs, ys, rot, alpha, vx, vy; } BFx;
 typedef struct { int on, t, life, kind; float x, y, vx, vy; double dmg; } Orb;
 typedef struct { int spr; float img, x, y, xs; } Ghost;
+typedef struct { unsigned char on, kind, bounces, pad; short t, life; float x, y, vx, vy, size, rot, vrot; int col; } Part;
+typedef struct { unsigned char on, pad; short t, life; float x0, y0, x1, y1, w; unsigned seed; } Bolt;
+typedef struct { unsigned char on, kind; short t, life; float x, y, w; } Decal;
 typedef struct {
     CInstance *inst;
     int move, t; float dir;
@@ -101,6 +113,12 @@ typedef struct {
     int gr_id, gr_ctrl, gr_phase, gr_t; float gr_x, gr_y, gr_vx, gr_fx;
     /* support fire, the victory */
     int support_t, win_wait;
+    /* the effects engine: particles, lightning, floor decals, a screen flash; what it watches for */
+    Part part[N_PART]; int part_head;
+    Bolt bolt[N_BOLT]; int bolt_head;
+    Decal decal[N_DECAL]; int decal_head;
+    float flash; int flash_col;
+    int prev_air, air_t, prev_dead, dead_t, step_frame;
     BFx fx[N_FX];
     Orb orb[N_ORB];
 } Bot;
@@ -423,6 +441,176 @@ static void fx_draw(CInstance *s, Bot *b) {
 }
 static void notice(Bot *b, int kind) { b->notice_kind = kind; b->notice_t = 70; }
 
+/* ---- the effects engine ------------------------------------------------------------------------------- */
+static Part *part(Bot *b, int kind, float x, float y, float vx, float vy, int life, float size, int col) {
+    if (!finite_(x) || !finite_(y) || !finite_(vx) || !finite_(vy)) return 0;
+    Part *p = &b->part[b->part_head];
+    b->part_head = (b->part_head + 1) % N_PART;
+    *p = (Part){ 1, (unsigned char)kind, 0, 0, 0, (short)(life < 1 ? 1 : life), x, y, vx, vy, size, 0, 0, col };
+    return p;
+}
+/* a cone of sparks thrown toward dir (+1 right / -1 left), a little upward */
+static void sparks(Bot *b, float x, float y, float dir, int n, float speed, int col) {
+    if (n > 40) n = 40;
+    for (int i = 0; i < n; i++) {
+        float a = frand(b, -0.95f, 0.75f), sp = speed * frand(b, 0.6f, 1.6f);
+        part(b, PT_SPARK, x + frand(b, -2, 2), y + frand(b, -3, 3), dir * cos_(a) * sp, sin_(a) * sp - frand(b, 0.3f, 1.8f),
+             (int)frand(b, 10, 24), 1, col);
+    }
+}
+static void chips(Bot *b, float x, float y, float dir, int n) {
+    for (int i = 0; i < n && i < 12; i++) {
+        Part *p = part(b, PT_CHIP, x, y, dir * frand(b, 0.8f, 3.6f), -frand(b, 1.8f, 5.0f), (int)frand(b, 45, 70), 1, C_WHITE);
+        if (p) { p->vrot = frand(b, -0.5f, 0.5f); p->rot = frand(b, 0, 4); }
+    }
+}
+static void smoke(Bot *b, float x, float y, int n, float size, int col) {
+    for (int i = 0; i < n; i++)
+        part(b, PT_SMOKE, x + frand(b, -4, 4), y + frand(b, -3, 3), frand(b, -0.4f, 0.4f), -frand(b, 0.2f, 0.9f),
+             (int)frand(b, 36, 64), size * frand(b, 0.7f, 1.2f), col);
+}
+/* dust thrown along the floor both ways (spread: how far) */
+static void dust(Bot *b, float x, float y, int n, float spread) {
+    for (int i = 0; i < n; i++) {
+        float side = i % 2 ? 1.0f : -1.0f;
+        part(b, PT_DUST, x + side * frand(b, 0, 8), y - frand(b, 0, 3), side * frand(b, 0.5f, 2.4f) * spread, -frand(b, 0.05f, 0.6f),
+             (int)frand(b, 20, 36), frand(b, 0.45f, 0.8f) * (0.6f + 0.4f * spread), C_DUST);
+    }
+}
+/* the thrusters: a puff of emerald flame out of the nozzle, back and down */
+static void exhaust(Bot *b, float x, float y, float dir, float power) {
+    part(b, PT_EXHAUST, x + frand(b, -1.5f, 1.5f), y, -dir * frand(b, 0.4f, 1.4f) * power, frand(b, 1.2f, 2.8f) * power,
+         (int)frand(b, 9, 15), 0.45f + 0.35f * power, C_EMERALD);
+}
+static void motes(Bot *b, float x, float y, int n, float rise) {        /* glowing plasma motes */
+    for (int i = 0; i < n; i++)
+        part(b, PT_PLASMA, x + frand(b, -6, 6), y + frand(b, -4, 4), frand(b, -0.7f, 0.7f), -frand(b, 0.4f, 1.2f) * rise,
+             (int)frand(b, 16, 32), frand(b, 0.7f, 1.2f), C_EMERALD);
+}
+static void bolt(Bot *b, float x0, float y0, float x1, float y1, int life, float w) {
+    if (!finite_(x0) || !finite_(y0) || !finite_(x1) || !finite_(y1)) return;
+    Bolt *q = &b->bolt[b->bolt_head];
+    b->bolt_head = (b->bolt_head + 1) % N_BOLT;
+    b->rng = b->rng * 1664525u + 1013904223u;
+    *q = (Bolt){ 1, 0, 0, (short)(life < 1 ? 1 : life), x0, y0, x1, y1, w, b->rng };
+}
+/* lightning out of a point to n points around it (radius r0..r1) */
+static void bolts_around(Bot *b, float x, float y, int n, float r0, float r1, int life, float w) {
+    for (int i = 0; i < n; i++) {
+        float a = frand(b, 0, 6.2831853f), r = frand(b, r0, r1);
+        bolt(b, x, y, x + cos_(a) * r, y + sin_(a) * r * 0.8f, life, w);
+    }
+}
+static void decal(Bot *b, int kind, float x, float y, float w, int life) {
+    if (!finite_(x) || !finite_(y)) return;
+    Decal *q = &b->decal[b->decal_head];
+    b->decal_head = (b->decal_head + 1) % N_DECAL;
+    *q = (Decal){ 1, (unsigned char)kind, 0, (short)life, x, y, w };
+}
+static void flash(Bot *b, float a, int col) { if (a > b->flash) { b->flash = a; b->flash_col = col; } }
+
+static void vfx_step(Bot *b) {
+    for (int i = 0; i < N_PART; i++) {
+        Part *p = &b->part[i];
+        if (!p->on) continue;
+        if (++p->t >= p->life) { p->on = 0; continue; }
+        switch (p->kind) {
+        case PT_SPARK: p->vy += 0.22f; p->vx *= 0.97f; break;
+        case PT_CHIP: p->vy += 0.3f; p->vx *= 0.99f; p->rot += p->vrot; break;
+        case PT_SMOKE: p->vx *= 0.96f; p->vy = p->vy * 0.96f - 0.03f; p->size += 0.025f; break;
+        case PT_EXHAUST: p->vx *= 0.88f; p->vy *= 0.88f; p->size *= 0.94f; break;
+        case PT_DUST: p->vx *= 0.9f; p->vy = p->vy * 0.9f - 0.01f; p->size += 0.02f; break;
+        default: p->vx *= 0.96f; p->vy = p->vy * 0.96f + 0.02f; break;
+        }
+        p->x += p->vx; p->y += p->vy;
+        if (!finite_(p->x) || !finite_(p->y)) { p->on = 0; continue; }
+        if ((p->kind == PT_SPARK || p->kind == PT_CHIP) && b->ground_ok && p->vy > 0 && p->y > b->ground_y) {
+            p->y = b->ground_y;                              /* off the floor */
+            if (p->bounces++ < 2) { p->vy *= -0.35f; p->vx *= 0.6f; p->vrot *= 0.5f; }
+            else { p->vy = 0; p->vx *= 0.5f; p->vrot = 0; }
+        }
+    }
+    for (int i = 0; i < N_BOLT; i++) if (b->bolt[i].on && ++b->bolt[i].t >= b->bolt[i].life) b->bolt[i].on = 0;
+    for (int i = 0; i < N_DECAL; i++) if (b->decal[i].on && ++b->decal[i].t >= b->decal[i].life) b->decal[i].on = 0;
+    b->flash *= 0.72f;
+    if (b->flash < 0.02f) b->flash = 0;
+}
+/* one straight stroke of light (thickness in px) */
+static void stroke(CInstance *s, float x0, float y0, float x1, float y1, float px, int col, float a) {
+    float dx = x1 - x0, dy = y1 - y0, len = __builtin_sqrtf(dx * dx + dy * dy);
+    if (!(len > 0.5f) || len > 2000) return;
+    spr(s, EMF_PIXEL, 0, x0, y0, len / 4.0f, px / 4.0f, screen_angle(dx, dy), col, a);
+}
+static void decals_draw(CInstance *s, Bot *b) {
+    for (int pass = 0; pass < 2; pass++) {
+        if (pass) blend(s, BM_ADD);
+        for (int i = 0; i < N_DECAL; i++) {
+            Decal *q = &b->decal[i];
+            if (!q->on) continue;
+            float u = (float)q->t / q->life, xs = q->w / 96.0f;
+            int a = q->kind == DC_CRACK ? EMF_CRACK : EMF_SCORCH;
+            float ys = q->kind == DC_CRACK ? 0.7f : 0.55f;
+            if (!pass) spr(s, a, 0, q->x, q->y, xs, ys, 0, C_CHAR, 0.75f * (1 - u * u));          /* the char */
+            else {
+                float g = (1 - u) * (1 - u) * (1 - u);                                              /* glowing, cooling */
+                spr(s, a, 0, q->x, q->y, xs, ys, 0, C_EMERALD, 0.9f * g);
+                if (u < 0.12f) spr(s, a, 0, q->x, q->y, xs * 0.8f, ys * 0.8f, 0, C_WHITE, 1 - u / 0.12f);
+            }
+        }
+        if (pass) blend(s, BM_NORMAL);
+    }
+}
+static void vfx_draw(CInstance *s, Bot *b) {
+    for (int i = 0; i < N_PART; i++) {                     /* smoke, dust, chips */
+        Part *p = &b->part[i];
+        if (!p->on || !(p->kind == PT_SMOKE || p->kind == PT_DUST || p->kind == PT_CHIP)) continue;
+        float u = (float)p->t / p->life;
+        if (p->kind == PT_CHIP)
+            spr(s, EMF_CHIP, (float)((int)(p->rot * 1.27f) & 3), p->x, p->y, 1, 1, 0, C_WHITE, u > 0.8f ? (1 - u) * 5 : 1);
+        else {
+            float in = p->t < 4 ? (float)p->t / 4 : 1;
+            spr(s, EMF_PUFF, (float)(i & 1), p->x, p->y, p->size, p->size, (float)(i * 47 % 360), p->col,
+                (p->kind == PT_SMOKE ? 0.62f : 0.5f) * (1 - u) * in);
+        }
+    }
+    blend(s, BM_ADD);
+    for (int i = 0; i < N_PART; i++) {                     /* sparks, exhaust, plasma */
+        Part *p = &b->part[i];
+        if (!p->on || p->kind == PT_SMOKE || p->kind == PT_DUST || p->kind == PT_CHIP) continue;
+        float u = (float)p->t / p->life;
+        if (p->kind == PT_SPARK) {
+            float sp = __builtin_sqrtf(p->vx * p->vx + p->vy * p->vy);
+            int col = u < 0.3f ? C_WHITE : p->col;
+            stroke(s, p->x, p->y, p->x - p->vx * 0.9f, p->y - p->vy * 0.9f, 1.4f, col, 1 - u * u);
+            if (sp < 0.6f) spr(s, EMF_PIXEL, 0, p->x, p->y, 0.4f, 0.4f, 0, col, 1 - u);
+        } else if (p->kind == PT_EXHAUST) {
+            spr(s, EMF_GLOW, 0, p->x, p->y, p->size, p->size, 0, u < 0.25f ? C_HOT : p->col, 0.85f * (1 - u));
+        } else {
+            spr(s, EMF_GLOW, 0, p->x, p->y, 0.32f * p->size, 0.32f * p->size, 0, p->col, 0.7f * (1 - u));
+            spr(s, EMF_EMBER, (float)((p->t / 4) & 3), p->x, p->y, 0.8f, 0.8f, 0, C_WHITE, 1 - u);
+        }
+    }
+    for (int i = 0; i < N_BOLT; i++) {                     /* lightning: a jagged line that flickers */
+        Bolt *q = &b->bolt[i];
+        if (!q->on) continue;
+        float dx = q->x1 - q->x0, dy = q->y1 - q->y0, len = __builtin_sqrtf(dx * dx + dy * dy);
+        if (!(len > 2) || len > 1500) continue;
+        float nx = -dy / len, ny = dx / len, px = q->x0, py = q->y0;
+        unsigned h = q->seed ^ (unsigned)(q->t * 0x9e3779b1u);
+        int segs = 4 + (int)(len / 14);
+        if (segs > 10) segs = 10;
+        for (int k = 1; k <= segs; k++) {
+            h ^= h << 13; h ^= h >> 17; h ^= h << 5;
+            float f = (float)k / segs, j = k == segs ? 0 : ((float)(h % 1000) / 1000.0f - 0.5f) * len * 0.24f;
+            float qx = q->x0 + dx * f + nx * j, qy = q->y0 + dy * f + ny * j;
+            stroke(s, px, py, qx, qy, q->w * 3.0f, C_EMERALD, 0.4f);
+            stroke(s, px, py, qx, qy, q->w, C_WHITE, 0.95f);
+            px = qx; py = qy;
+        }
+    }
+    blend(s, BM_NORMAL);
+}
+
 /* ---- plasma orbs (the air shot, the drones' bolts): they fly, and burst where they meet the opponent or
    the floor - the hit is made there (the way Grey's projectiles work) ------------------------------------ */
 static void orb_fire(Bot *b, float x, float y, float vx, float vy, double dmg, int kind, int life) {
@@ -688,6 +876,8 @@ static void combo_active(CInstance *s, Bot *b, int move) {
         hit(s, b, 30, -24, SPR_MASK32, 1.3f, 1.1f, 1.35, 3.5, -2, false, 24, SPR_HIT_3);
         fx(b, EMF_SHOCK, x + d * 30, y, d * 0.6f, 0.6f, 0, 2, 1, C_WHITE);
         fx(b, EMF_BURST, x + d * 36, y - 22, 1.0f, 1.0f, 0, 2, 1, C_WHITE);
+        dust(b, x + d * 30, y, 6, 0.8f); chips(b, x + d * 30, y - 2, d, 3);
+        decal(b, DC_CRACK, x + d * 30, y, 44, 180);
         camera_shake(1);
         play(s, SND_STRONG2);
         break;
@@ -710,12 +900,15 @@ static void combo_active(CInstance *s, Bot *b, int move) {
         hit(s, b, 50, -30, SPR_MASK24, 2.2f, 0.8f, 0.9, 2.5, -1.5, false, 22, SPR_HIT_1);
         fx(b, EMF_RAIL_BODY, x + d * 36, y - 31, d * 2.0f, 0.6f, 0, 2, 1, C_WHITE);
         fx(b, EMF_BURST, x + d * 38, y - 31, 0.7f, 0.7f, 0, 2, 1, C_WHITE);
+        for (int k = 0; k < 4; k++) motes(b, x + d * (44 + 14 * k), y - 31, 1, 0.6f);
         play_mine(s, ES_PEW);
         break;
     case 60:                                             /* Pulse Slam: a ring of force */
         hit(s, b, 10, -14, SPR_MASK64, 1.8f, 1.0f, 1.2, 5, -5, true, 0, SPR_HIT_5);
         fx(b, EMF_SHOCK, x, y, 1.1f, 0.9f, 0, 2, 1, C_WHITE);
         fx(b, EMF_EMP, x + d * 6, y - 14, 0.45f, 0.35f, 0, 2, 1, C_WHITE);
+        dust(b, x, y, 12, 1.2f); decal(b, DC_SCORCH, x, y, 70, 200);
+        bolts_around(b, x + d * 6, y - 14, 4, 24, 44, 3, 1.0f);
         camera_shake(1.5);
         play_mine(s, ES_EMP);
         break;
@@ -756,6 +949,10 @@ static void stomp_land(CInstance *s, Bot *b) {
     hit_at(s, x + d * 12, y - 14, SPR_MASK64, 2.4f, 1.0f, my_dmg(s, b) * 2.0, d * 6, -6, true, 0, true, true, 5);
     fx(b, EMF_SHOCK, x, y, 1.6f, 1.2f, 0, 2, 1, C_WHITE);
     fx(b, EMF_BURST, x + d * 30, y - 6, 2.0f, 1.2f, 0, 2, 1, C_WHITE);
+    decal(b, DC_SCORCH, x + d * 12, y, 110, 260); decal(b, DC_CRACK, x + d * 12, y, 90, 260);
+    dust(b, x + d * 12, y, 16, 1.6f); chips(b, x + d * 20, y - 4, d, 4); chips(b, x, y - 4, -d, 2);
+    sparks(b, x + d * 20, y - 4, d, 10, 3.2f, C_HOT); sparks(b, x, y - 4, -d, 6, 2.6f, C_HOT);
+    flash(b, 0.25f, C_EMERALD);
     camera_shake(2.5);
     play(s, SND_STRONG2);
     b->land_t = b->t;
@@ -811,6 +1008,7 @@ static void dive_step(CInstance *s, Bot *b) {
     }
     if (!air && t > 2) {                                  /* touched down */
         fx(b, EMF_SHOCK, x, y, 0.8f, 0.7f, 0, 2, 1, C_WHITE);
+        dust(b, x, y, 8, 1.0f); decal(b, DC_SCORCH, x + d * 8, y, 50, 160);
         bset(s, &g_VAR_hspeed, 0);
         bset_i(s, &g_VAR_alarm, 2, 8);
         b->move = MV_NONE;
@@ -835,6 +1033,7 @@ static void charge_step(CInstance *s, Bot *b) {
         if (t % 2 == 0) {
             BFx *f = fx(b, EMF_SPARK, x - d * 20, y - 30 + frand(b, -8, 8), 1, 1, 0, 2, 1, C_WHITE);
             if (f) f->vx = -d * 2.5f;
+            part(b, PT_DUST, x - d * 10, y - 1, -d * frand(b, 1.0f, 2.5f), -frand(b, 0.2f, 0.8f), 26, 0.6f, C_DUST);
         }
         if (t == 8 || t == 13 || t == 18) {
             bool last = t == 18;
@@ -894,6 +1093,7 @@ static void grab_step(CInstance *s, Bot *b) {
                 b->gr_phase = GR_REEL; b->gr_t = 0;
                 hold_fighter(b->gr_id, b->gr_ctrl, true, ex, 0, 1);
                 fx(b, EMF_SPARK, b->gr_x, b->gr_y, 1.4f, 1.4f, 0, 2, 1, C_WHITE);
+                sparks(b, b->gr_x, b->gr_y, -d, 8, 2.4f, C_HOT);
                 play_mine(s, ES_LOCK);
                 break;
             }
@@ -903,6 +1103,7 @@ static void grab_step(CInstance *s, Bot *b) {
     }
     case GR_REEL: {                                       /* reeled in along the floor */
         frame = 5;
+        if (b->gr_t % 3 == 0) part(b, PT_DUST, b->gr_x, y - 1, -d * frand(b, 0.5f, 1.5f), -0.3f, 22, 0.6f, C_DUST);
         float k = (float)b->gr_t / GR_REEL_T, hx = b->gr_fx + (x + d * 26 - b->gr_fx) * (k > 1 ? 1 : k);
         hold_fighter(b->gr_id, b->gr_ctrl, true, hx, y, 2);
         b->gr_x = hx; b->gr_y = y - 30;
@@ -925,6 +1126,8 @@ static void grab_step(CInstance *s, Bot *b) {
             grab_release(b);                              /* let go: the blow carries them off */
             hit_at(s, hx, y - 20, SPR_MASK64, 1.0f, 1.2f, my_dmg(s, b) * 2.4, d * 5, -7, true, 0, false, true, 4);
             fx(b, EMF_SHOCK, hx, y, 1.4f, 1.1f, 0, 2, 1, C_WHITE);
+            decal(b, DC_CRACK, hx, y, 80, 240); dust(b, hx, y, 14, 1.4f); chips(b, hx, y - 4, d, 4);
+            sparks(b, hx, y - 6, d, 10, 3.0f, C_HOT); flash(b, 0.2f, C_EMERALD);
             fx(b, EMF_BURST, hx, y - 10, 2.2f, 1.4f, 0, 2, 1, C_WHITE);
             camera_shake(2.5);
             play(s, SND_STRONG2);
@@ -989,6 +1192,10 @@ static void rail_step(CInstance *s, Bot *b) {
     if (t == RAIL_CHARGE) play_mine(s, ES_RAILCHARGE);
     if (t > RAIL_CHARGE && t < RAIL_FIRE && t % 3 == 0)        /* sparks drawn into the muzzle */
         fx(b, EMF_SPARK, mx + d * (float)(10 + (t * 7) % 18), my + (float)((t * 13) % 21 - 10), 1, 1, 0, 2, 1, C_WHITE);
+    if (t > RAIL_CHARGE + 6 && t < RAIL_FIRE && t % 4 == 0) {   /* ... and lightning */
+        float a = frand(b, 0, 6.2831853f), r = frand(b, 22, 36);
+        bolt(b, mx + cos_(a) * r, my + sin_(a) * r * 0.7f, mx, my, 3, 1.0f);
+    }
     if (t == RAIL_FIRE) {
         float vx, vy, vw, vh;
         view_rect(s, &vx, &vy, &vw, &vh);
@@ -999,6 +1206,18 @@ static void rail_step(CInstance *s, Bot *b) {
         camera_shake(3);
         b->lunge_t = 8; b->lunge_v = -d * 2.5f;                  /* the recoil */
         fx(b, EMF_RAIL_HEAD, mx, my, 1.3f, 1.3f, 0, 2, 1, C_WHITE);
+        flash(b, 0.35f, C_EMERALD);
+        sparks(b, mx, my, -d, 10, 2.4f, C_HOT);                  /* blown back out of the breech */
+        dust(b, sx_(s), sy_(s), 8, 1.2f);
+    }
+    if (t > RAIL_FIRE && t < RAIL_FIRE + 24) {                   /* the far end: sparks and debris; motes off the beam */
+        float ex = mx + d * b->rail_len;
+        if (t % 3 == 0) { sparks(b, ex, my, -d, 4, 3.0f, C_HOT); if (t % 6 == 0) chips(b, ex, my, -d, 1); }
+        motes(b, mx + d * frand(b, 20, b->rail_len), my + frand(b, -4, 4), 1, 0.8f);
+    }
+    if (t > RAIL_FIRE + 26 && t < RAIL_END && t % 5 == 0) {      /* the barrel cools */
+        BFx *f = fx(b, EMF_STEAM, mx - d * 4, my - 2, 0.8f, 0.8f, 0, 3, 0, C_WHITE);
+        if (f) f->vy = -0.6f;
     }
     int hits = b->od ? 7 : 5, every = b->od ? 4 : 5;
     if (t >= RAIL_FIRE && t < RAIL_FIRE + 30 && (t - RAIL_FIRE) % every == 0 && b->rail_hits < hits) {
@@ -1075,6 +1294,9 @@ static void drones_step(CInstance *s, Bot *b) {
         b->dr_y[k] += (gy - b->dr_y[k]) * rate;
     }
     if (t == 6) fx(b, EMF_BURST, x, y - 64, 0.8f, 0.8f, 0, 2, 1, C_WHITE);
+    if (t > 4 && t % 2 == 0)                                      /* the drones' exhaust trails */
+        for (int k = 0; k < n; k++)
+            part(b, PT_EXHAUST, b->dr_x[k], b->dr_y[k] + 4, frand(b, -0.3f, 0.3f), frand(b, 0.4f, 1.0f), 10, 0.35f, C_EMERALD);
     int shots = b->od ? 12 : 6, every = b->od ? 3 : 7;
     if (t >= DR_OUT && t < DR_SHOOT_END && (t - DR_OUT) % every == 0 && b->dr_shots < shots) {
         int k = b->dr_shots % n;
@@ -1091,6 +1313,10 @@ static void drones_step(CInstance *s, Bot *b) {
         hit_at(s, x, y - 30, SPR_MASK64, 2.4f, 1.7f, my_dmg(s, b) * 1.4, d * 7, -5, true, 0, true, false, 6);
         fx(b, EMF_EMP, x, y - 30, 1.5f, 1.3f, 0, 2, 1, C_WHITE);
         fx(b, EMF_SHOCK, x, y, 1.4f, 1.0f, 0, 2, 1, C_WHITE);
+        bolts_around(b, x, y - 30, 8, 50, 90, 5, 1.2f);
+        if (e && absf_(ex - x) < 140) bolt(b, x, y - 30, ex, ey - 30, 6, 1.6f);
+        dust(b, x, y, 10, 1.3f);
+        flash(b, 0.3f, C_EMERALD);
         camera_shake(2);
         play_mine(s, ES_EMP);
     }
@@ -1178,6 +1404,10 @@ static void od_step(CInstance *s, Bot *b) {
         fx(b, EMF_ODRING, x, y - 34, 1.4f, 1.2f, 0, 2, 1, C_WHITE);
         fx(b, EMF_EMP, x, y - 34, 1.1f, 1.0f, 0, 2, 1, C_WHITE);
         fx(b, EMF_SHOCK, x, y, 1.5f, 1.1f, 0, 2, 1, C_WHITE);
+        bolts_around(b, x, y - 40, 10, 34, 80, 6, 1.4f);
+        sparks(b, x, y - 40, 1, 12, 3.4f, C_HOT); sparks(b, x, y - 40, -1, 12, 3.4f, C_HOT);
+        dust(b, x, y, 14, 1.6f); decal(b, DC_SCORCH, x, y, 90, 240);
+        flash(b, 0.45f, C_EMERALD);
         camera_shake(2.5);
         play_mine(s, ES_OVERDRIVE);
         notice(b, 1);
@@ -1199,6 +1429,7 @@ static void od_end(CInstance *s, Bot *b) {                       /* it vents and
         BFx *f = fx(b, EMF_STEAM, x - d * (8 + 4 * k), y - 44 + 6 * k, 1.2f, 1.2f, 0, 4, 0, C_WHITE);
         if (f) { f->vx = -d * 0.6f; f->vy = -0.7f; }
     }
+    smoke(b, x - d * 10, y - 46, 5, 0.9f, C_SMOKE);
     play_mine(s, ES_VENT);
     notice(b, 2);
 }
@@ -1299,6 +1530,16 @@ static void ult_step(CInstance *s, Bot *b) {
     if (t == ULT_STRIKE) { camera_shake(3); play(s, SND_EXPLOSION_MEGA); }
     float tx, ty;
     ult_target_pos(b, &tx, &ty);
+    if (t == ULT_STRIKE) {                                        /* the ground under it burns */
+        decal(b, DC_SCORCH, tx, ty, 130, 380); decal(b, DC_CRACK, tx, ty, 110, 380);
+        flash(b, 0.5f, C_WHITE);
+    }
+    if (t >= ULT_STRIKE && t < ULT_FADE) {                         /* embers off the base, rock thrown out */
+        motes(b, tx + frand(b, -22, 22), ty - frand(b, 0, 10), 1, 2.6f);
+        if (t % 6 == 0) chips(b, tx, ty - 4, (t / 6) % 2 ? 1.0f : -1.0f, 1);
+        if (t % 4 == 0) part(b, PT_DUST, tx + frand(b, -30, 30), ty - 1, frand(b, -1.5f, 1.5f), -0.4f, 30, 0.9f, C_DUST);
+    }
+    if (t >= ULT_FADE && t % 4 == 0) smoke(b, tx + frand(b, -16, 16), ty - 6, 1, 1.1f, C_SMOKE);
     int every = b->ult_od ? 6 : 8, ticks = b->ult_od ? 10 : 8;
     if (t >= ULT_TICK0 && t < ULT_BLOW && (t - ULT_TICK0) % every == 0 && b->ult_hits < ticks) {   /* the beam burns */
         hit_at(s, tx, ty - 30, SPR_MASK64, 1.2f, 1.6f, my_dmg(s, b) * 0.38, 0, -0.5, false, 12, false, true, 4);
@@ -1319,6 +1560,11 @@ static void ult_step(CInstance *s, Bot *b) {
         play_mine(s, ES_RAILFIRE);
         for (int k = 0; k < 3; k++) fx(b, EMF_PILLAR_BASE, tx, ty, 1.0f + 0.4f * k, 1.0f, 0, 2 + k, 1, C_WHITE);
         fx(b, EMF_EMP, tx, ty - 30, 1.2f, 1.0f, 0, 2, 1, C_WHITE);
+        flash(b, 0.6f, C_WHITE);
+        chips(b, tx, ty - 6, 1, 5); chips(b, tx, ty - 6, -1, 5);
+        sparks(b, tx, ty - 20, 1, 12, 4.0f, C_HOT); sparks(b, tx, ty - 20, -1, 12, 4.0f, C_HOT);
+        dust(b, tx, ty, 16, 2.0f);
+        bolts_around(b, tx, ty - 30, 6, 40, 90, 5, 1.4f);
         if (b->ult_od) fx(b, EMF_ODRING, tx, ty - 30, 1.6f, 1.3f, 0, 2, 1, C_WHITE);
     }
     if (t >= ULT_END || !parent_ok(s)) ult_release(s, b);
@@ -1362,14 +1608,26 @@ static void satellite(CInstance *s, float sx, float sy, float k, float u, int t)
     spr(s, EMF_SAT, 0, sx, sy, k, k, 0, C_WHITE, 1);
     (void)t;
 }
+static void gui_flash(CInstance *s, Bot *b, float gw, float gh) {
+    if (!(b->flash > 0.02f)) return;
+    blend(s, BM_ADD);
+    YYGML_draw_set_colour(b->flash_col);
+    YYGML_draw_set_alpha(b->flash > 1 ? 1 : b->flash);
+    YYGML_draw_rectangle(0, 0, gw, gh, false);
+    YYGML_draw_set_colour(C_WHITE);
+    YYGML_draw_set_alpha(1);
+    blend(s, BM_NORMAL);
+}
 void emerald_gui(CInstance *s, CInstance *o) {
     (void)o;
     Bot *b = slot(s, false);
-    if (!b || b->move != MV_ULT) return;
+    if (!b) return;
+    bool cut = b->move == MV_ULT && b->t >= ULT_ORBIT && b->t < ULT_STRIKE + 10;
+    if (!cut && !(b->flash > 0.02f)) return;
     int t = b->t;
-    if (t < ULT_ORBIT || t >= ULT_STRIKE + 10) return;
     float gw = (float)legacy0(s, &g_FUNC_display_get_gui_width), gh = (float)legacy0(s, &g_FUNC_display_get_gui_height);
     if (!(gw >= 16) || !(gh >= 16) || gw > 20000 || gh > 20000) return;
+    if (!cut) { gui_flash(s, b, gw, gh); return; }
     if (t < ULT_STRIKE) {
         float u = (float)(t - ULT_ORBIT) / (ULT_STRIKE - ULT_ORBIT), k = gw / 320.0f;
         YYGML_draw_set_alpha(1);
@@ -1428,6 +1686,7 @@ void emerald_gui(CInstance *s, CInstance *o) {
     }
     YYGML_draw_set_colour(C_WHITE);
     YYGML_draw_set_alpha(1);
+    gui_flash(s, b, gw, gh);
 }
 
 /* ---- the victory: once every opponent is down, a fist to the sky (while it stands still) ------------- */
@@ -1455,6 +1714,144 @@ static void win_step(CInstance *s, Bot *b) {
     }
 }
 
+/* ---- effects that come with what it is doing ------------------------------------------------------------ */
+static bool showing(CInstance *s, Bot *b, int a) {
+    double sp = sget(s, &g_VAR_sprite_index);
+    return (g_espr[a] >= 0 && sp == g_espr[a]) || (g_espr[body(b, a)] >= 0 && sp == g_espr[body(b, a)]);
+}
+static void ambient_fx(CInstance *s, Bot *b) {
+    float x = sx_(s), y = sy_(s), d = facing(s);
+    bool air = in_air(s), hurt = pget(s, &g_VAR_is_hurt) > 0.5, fallen = pget(s, &g_VAR_is_fallen) > 0.5;
+    bool dead = pget(s, &g_VAR_is_dead) > 0.5;
+    int frame, a = body_anim(s, &frame);
+    float zx, zy;
+    point_of(a, frame, 2, &zx, &zy);
+    float nzx = x + d * zx, nzy = y + zy;                                /* the thruster nozzle */
+    /* landing: dust both ways, a thud for a real drop */
+    if (air) b->air_t++;
+    else {
+        if (b->prev_air && b->air_t > 6 && !dead) {
+            dust(b, x, y, 8 + (b->air_t > 20 ? 6 : 0), b->air_t > 20 ? 1.3f : 0.8f);
+            if (b->air_t > 20) camera_shake(0.4);
+        }
+        b->air_t = 0;
+    }
+    b->prev_air = air;
+    /* the thrusters: in the air, dashing, the strong moves, overdriven, running */
+    float thrust = 0;
+    if (air && !hurt && !fallen) thrust = 0.6f;
+    if (showing(s, b, EM_RUN) && !air) thrust = 0.5f;
+    if (b->move == MV_CHARGE && b->t >= 5 && b->t < 22) thrust = 1.2f;
+    if (b->move == MV_DIVE || (b->move == MV_STOMP && air)) thrust = 1.0f;
+    if (b->move == MV_OD && b->t > OD_BURST) thrust = 0.8f;
+    if (b->od && thrust < 0.35f) thrust = 0.35f;
+    if (dead || fallen) thrust = 0;
+    if (thrust > 0) {
+        exhaust(b, nzx, nzy, d, thrust);
+        if (thrust >= 1) exhaust(b, nzx, nzy, d, thrust);
+        if (b->clock % 5 == 0) {
+            Part *p = part(b, PT_SMOKE, nzx, nzy + 4, -d * 0.4f, 0.4f, 30, 0.45f, C_SMOKE);
+            if (p) p->vy = 0.5f;
+        }
+    }
+    /* footsteps: a little dust where a foot comes down */
+    if (!air && !hurt && !fallen) {
+        int fr = (int)sget(s, &g_VAR_image_index);
+        bool walk = showing(s, b, EM_WALK), run = showing(s, b, EM_RUN);
+        bool plant = (walk && (fr == 0 || fr == 4)) || (run && (fr == 0 || fr == 3));
+        if (plant && fr != b->step_frame) {
+            float fx_ = x + (fr == 0 ? 6.0f : -6.0f) * d;
+            part(b, PT_DUST, fx_, y - 1, -d * 0.6f, -0.2f, 22, 0.45f, C_DUST);
+            part(b, PT_DUST, fx_, y - 1, d * 0.4f, -0.15f, 18, 0.35f, C_DUST);
+        }
+        b->step_frame = plant ? fr : -1;
+    }
+    /* worn down (under 30% HP): smoke from its back, a spark off a joint now and then */
+    double hp = pget(s, &g_VAR_plr_hp), mx = pget(s, &g_VAR_plr_maxhp);
+    if (!dead && mx > 0 && hp > 0 && hp < mx * 0.3) {
+        if (b->clock % 5 == 0) smoke(b, nzx - d * 2, nzy - 8, 1, 0.95f, RGB(30, 32, 32));     /* from its back */
+        if (b->clock % 17 == 0) smoke(b, x + d * 4, y - 46, 1, 0.7f, RGB(40, 42, 42));       /* and its chest */
+        if (b->clock % 45 == 0) {
+            float px = x + frand(b, -12, 12), py = y - frand(b, 16, 56);
+            sparks(b, px, py, frand(b, -1, 1) < 0 ? -1.0f : 1.0f, 6, 2.2f, C_HOT);
+            bolt(b, px, py, px + frand(b, -10, 10), py + frand(b, -10, 10), 2, 0.8f);
+        }
+    }
+    /* knocked out: it blows apart at the seams, then smokes */
+    if (dead && !b->prev_dead) {
+        float cx = x + d * 2, cy = y - 40;
+        fx(b, EMF_BURST, cx, cy, 2.4f, 2.4f, 0, 2, 1, C_WHITE);
+        fx(b, EMF_EMP, cx, cy, 1.0f, 0.9f, 0, 2, 1, C_WHITE);
+        sparks(b, cx, cy, 1, 14, 3.6f, C_HOT); sparks(b, cx, cy, -1, 14, 3.6f, C_HOT);
+        chips(b, cx, cy, 1, 4); chips(b, cx, cy, -1, 4);
+        smoke(b, cx, cy, 6, 1.2f, C_SMOKE);
+        bolts_around(b, cx, cy, 5, 20, 50, 5, 1.2f);
+        flash(b, 0.3f, C_WHITE);
+        camera_shake(2);
+        play_mine(s, ES_EMP);
+    }
+    b->prev_dead = dead;
+    if (dead) {
+        b->dead_t++;
+        if (b->dead_t < 240 && b->clock % 5 == 0) smoke(b, x + frand(b, -14, 14), y - frand(b, 4, 14), 1, 0.9f, RGB(40, 44, 44));
+        if (b->dead_t < 150 && b->clock % 23 == 0) sparks(b, x + frand(b, -14, 14), y - 8, frand(b, -1, 1) < 0 ? -1.0f : 1.0f, 4, 1.8f, C_HOT);
+    } else b->dead_t = 0;
+    /* charging its energy: motes rise around it, rings at its feet */
+    if (showing(s, b, EM_CHARGE)) {
+        if (b->clock % 2 == 0) motes(b, x + frand(b, -22, 22), y - frand(b, 0, 6), 1, 2.0f);
+        if (b->clock % 14 == 0) fx(b, EMF_SHOCK, x, y, 0.55f, 0.5f, 0, 2, 1, C_WHITE);
+        if (b->clock % 20 == 0) {
+            float cx, cy;
+            point_of(a, frame, 1, &cx, &cy);
+            bolt(b, x + frand(b, -18, 18), y - 2, x + d * cx, y + cy, 3, 1.0f);
+        }
+    }
+    /* overdriven: lightning crawls over its plates */
+    if (b->od && !dead && b->clock % 9 == 0) {
+        float cx, cy;
+        point_of(a, frame, 1, &cx, &cy);
+        float ang = frand(b, 0, 6.2831853f), r = frand(b, 16, 30);
+        bolt(b, x + d * cx, y + cy, x + d * cx + cos_(ang) * r, y + cy + sin_(ang) * r, 3, 0.9f);
+    }
+}
+
+/* combat.c: an accepted hit (combat_subtract). If one of its blows landed: plasma sparks where it struck; if
+   it was hit: sparks and armour chips off its plates. Purely visual, local fights only. */
+void emerald_hit_landed(CInstance *hitbox, CInstance *victim, float damage) {
+    if (!hitbox || !victim || online_mode() || !(damage > 0) || damage > 1e9f) return;
+    float vx = sx_(victim), vy = sy_(victim);
+    if (!finite_(vx) || !finite_(vy)) return;
+    CInstance *ac = fight_instance(var_slot_r(hitbox, g_VAR_obj_parent.id));
+    CInstance *att = ac ? fight_instance(var_slot_r(ac, g_VAR_plr_child.id)) : 0;
+    float hx = (float)sget(hitbox, &g_VAR_x), hy = (float)sget(hitbox, &g_VAR_y);
+    if (!finite_(hx) || !finite_(hy)) { hx = vx; hy = vy - 30; }
+    hx = hx < vx - 14 ? vx - 14 : (hx > vx + 14 ? vx + 14 : hx);
+    hy = hy < vy - 60 ? vy - 60 : (hy > vy - 8 ? vy - 8 : hy);
+    float dir = att && sx_(att) > vx ? -1.0f : 1.0f;                     /* away from whoever struck */
+    if ((int)sget(victim, &g_VAR_object_index) == OBJ_EMERALD_BOT) {      /* it was hit */
+        Bot *vb = slot(victim, false);
+        CInstance *vc = fight_parent(victim);
+        double mx = vc ? fight_get(vc, &g_VAR_plr_maxhp) : 0;
+        float power = mx > 0 && mx < 1e9 ? (float)(damage / mx) * 12 : 0.4f;
+        power = power > 1 ? 1 : power;
+        if (vb) {
+            sparks(vb, hx, hy, dir, 6 + (int)(10 * power), 2.8f, C_HOT);
+            chips(vb, hx, hy, dir, 1 + (int)(3 * power));
+            if (power > 0.5f) bolt(vb, hx, hy, hx + dir * frand(vb, 10, 24), hy + frand(vb, -12, 12), 3, 1.0f);
+        }
+    }
+    if (att && att != victim && (int)sget(att, &g_VAR_object_index) == OBJ_EMERALD_BOT) {   /* its blow landed */
+        Bot *ab = slot(att, false);
+        if (ab) {
+            float power = damage / (float)my_dmg(att, ab);
+            power = power < 0.3f ? 0.3f : (power > 3 ? 3 : power);
+            sparks(ab, hx, hy, dir, 6 + (int)(6 * power), 2.4f + 0.4f * power, C_EMERALD);
+            fx(ab, EMF_GLOW, hx, hy, 0.6f + 0.3f * power, 0.6f + 0.3f * power, 0, 2, 1, C_EMERALD);
+            if (power >= 1.5f) { chips(ab, hx, hy, dir, 2); motes(ab, hx, hy, 3, 1.0f); }
+        }
+    }
+}
+
 /* ---- step / draw / alarms ---------------------------------------------------------------------------- */
 static double state_speed(Bot *b, double sp) {
     if (sp == g_espr[body(b, EM_WALK)]) return 0.34;
@@ -1471,6 +1868,7 @@ void emerald_step(CInstance *s, CInstance *o) {
     if (pok && !in_air(s) && !knocked(s)) { b->ground_y = sy_(s); b->ground_ok = 1; }
     bool tapped = pok ? shield_double_tap(s, b) : false;
     od_tick(s, b);
+    vfx_step(b);
     if (b->move == MV_ULT) {                                   /* the strike runs on its own */
         ult_step(s, b);
         fx_step(b); orb_step(s, b);
@@ -1521,6 +1919,7 @@ void emerald_step(CInstance *s, CInstance *o) {
     }
     if (b->anim < 0 && b->move == MV_NONE && !attacking(s))     /* walk / run / breathe */
         bset(s, &g_VAR_image_speed, state_speed(b, sget(s, &g_VAR_sprite_index)));
+    if (!online_mode()) ambient_fx(s, b);
     support_fire(s, b);
     fx_step(b);
     orb_step(s, b);
@@ -1563,6 +1962,7 @@ void emerald_draw(CInstance *s, CInstance *o) {
     Bot *b = slot(s, true);
     float x = sx_(s), y = sy_(s), d = facing(s);
     bool down = pget(s, &g_VAR_is_fallen) > 0.5 || pget(s, &g_VAR_is_dead) > 0.5;
+    decals_draw(s, b);
     if (!down) drones_draw(s, b, false);
     if (b->od && !down) {                                       /* OVERDRIVE: the aura, then the afterimages */
         float pulse = 0.5f + 0.5f * sin_((float)b->clock * 0.25f);
@@ -1588,6 +1988,22 @@ void emerald_draw(CInstance *s, CInstance *o) {
         spr(s, EMF_GLOW, 0, x + d * cx, y + cy, 0.45f * boost, 0.45f * boost, 0, C_EMERALD, (0.2f + 0.25f * pulse) * boost);
         blend(s, BM_NORMAL);
     }
+    if (b->move == MV_WIN && b->t > 16) {                       /* the victory: the core throws out rays */
+        int frame, a = body_anim(s, &frame);
+        float cx, cy;
+        point_of(a, frame, 1, &cx, &cy);
+        float k = b->t < 30 ? (float)(b->t - 16) / 14 : 1;
+        blend(s, BM_ADD);
+        for (int r = 0; r < 6; r++)
+            spr(s, EMF_RAY, 0, x + d * cx, y + cy, 0.9f + 0.25f * sin_((float)b->clock * 0.1f + r), 1.2f,
+                (float)(b->clock * 1.5f + r * 60) , C_EMERALD, 0.5f * k);
+        blend(s, BM_NORMAL);
+    }
+    if (pget(s, &g_VAR_is_dead) > 0.5 && b->dead_t < 120 && (b->clock * 7) % 11 < 5) {   /* its core gutters out */
+        blend(s, BM_ADD);
+        spr(s, EMF_GLOW, 0, x + d * 2, y - 10, 0.5f, 0.5f, 0, C_EMERALD, 0.5f * (1 - b->dead_t / 120.0f));
+        blend(s, BM_NORMAL);
+    }
     if (pget(s, &g_VAR_is_defending) > 0.5 && !down) {         /* the hex shield */
         blend(s, BM_ADD);
         spr(s, EMF_HEX, (float)((b->clock / 5) % 4), x + d * 20, y - 34, d, 1, 0, C_WHITE, 0.85f);
@@ -1599,6 +2015,7 @@ void emerald_draw(CInstance *s, CInstance *o) {
     if (b->move == MV_ULT) ult_draw(s, b);
     orb_draw(s, b);
     fx_draw(s, b);
+    vfx_draw(s, b);
     if (b->notice_t > 0) {                                      /* OVERDRIVE! / COOLING */
         const char *text = b->notice_kind == 1 ? "OVERDRIVE!" : "COOLING...";
         int col = b->notice_kind == 1 ? C_HOT : RGB(190, 214, 220);

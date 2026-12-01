@@ -192,6 +192,7 @@ RValue *combat_subtract(RValue *hp, const RValue *damage, const RValue *victim_r
     if (numeric(damage) && rv_num(damage) > 0) {
         double before = numeric(hp) ? rv_num(hp) : 1;
         impact_hit_landed(fight_instance(victim_ref), rv_num(damage), !protect && before > 0 && before - rv_num(damage) <= 0);
+        emerald_hit_landed(impact_current_hitbox(), impact_current_victim(), (float)rv_num(damage));   /* sparks */
     }
     if (protect) return hp;
     return subtract_rvalue(hp, damage);

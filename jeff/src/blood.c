@@ -18,6 +18,8 @@
  *
  * Heavy hits also leave the wound pumping for a few frames (a gush that follows the fighter).
  *
+ * Emerald Bot is a machine: it leaks glowing green coolant and black oil instead (the drops' fluid).
+ *
  * Purely visual and offline only: nothing here touches the match, and online it does nothing at all.
  * The Cheats panel's Blood switch turns it off (FX_BLOOD_OFF).
  */
@@ -31,13 +33,13 @@ enum { DR_SPRAY, DR_MIST, DR_GOB, DR_STAIN };
 typedef struct {
     float x, y, vx, vy, floor_y, w;
     short t, life;
-    unsigned char on, kind, size, tone;
+    unsigned char on, kind, size, tone, fluid;           /* fluid: 0 blood, 1 coolant / oil (the robot) */
 } Drop;
 
 static Drop g_drop[N_DROP];
 static int g_drop_head;
 /* after a heavy hit the wound keeps pumping for a few frames: a gush follows the fighter */
-typedef struct { int id; short left; signed char dir; unsigned char power; } Gush;
+typedef struct { int id; short left; signed char dir; unsigned char power, fluid; } Gush;
 static Gush g_gush[N_GUSH];
 static int g_blood_room = -1000;
 static unsigned g_brng = 0x6b8b4567u;
@@ -85,9 +87,10 @@ static int attacker_side(CInstance *victim, CInstance *controller, float vx) {
 }
 
 /* one burst of droplets from a wound: a cone, mostly away from the attacker and up */
-static void spray(float cx, float cy, float y, int dir, float heavy, int n, float speed) {
+static void spray(float cx, float cy, float y, int dir, float heavy, int n, float speed, unsigned char fluid) {
     for (int i = 0; i < n; i++) {
         Drop *d = drop_new(DR_SPRAY);
+        d->fluid = fluid;
         float a = bfrand(-0.45f, 1.25f), sp = speed * bfrand(1.1f, 3.8f + 3.0f * heavy);
         d->x = cx + bfrand(-2, 2); d->y = cy + bfrand(-6, 6);
         d->vx = dir * sp * bcos(a); d->vy = -sp * bsin(a);
@@ -113,9 +116,11 @@ void blood_hit(const RValue *victim_ref, double damage) {
     float frac = maxhp > 0 && maxhp < 1e12 ? (float)(damage / maxhp) : 0.03f;
     float heavy = bclamp(frac * 12, 0, 1);              /* ~8 % of the bar or more = a heavy hit */
     float cy = y - bfrand(20, 32), cx = x + dir * bfrand(1, 5);
-    spray(cx, cy, y, dir, heavy, 8 + (int)(heavy * 64), 1);   /* a poison tick spits, a heavy blow sprays */
+    unsigned char fluid = (int)fight_builtin(f, &g_VAR_object_index) == OBJ_EMERALD_BOT;
+    spray(cx, cy, y, dir, heavy, 8 + (int)(heavy * 64), 1, fluid);   /* a poison tick spits, a heavy blow sprays */
     for (int i = 0; i < 4 + (int)(heavy * 10); i++) {   /* mist at the wound */
         Drop *d = drop_new(DR_MIST);
+        d->fluid = fluid;
         d->x = cx + bfrand(-3, 3); d->y = cy + bfrand(-4, 4);
         d->vx = dir * bfrand(0.2f, 1.3f); d->vy = -bfrand(0, 0.7f);
         d->size = (unsigned char)(1 + brnd() % 2);
@@ -123,6 +128,7 @@ void blood_hit(const RValue *victim_ref, double damage) {
     }
     for (int i = 0; i < (int)(heavy * 7 + 0.5f); i++) {  /* gobs */
         Drop *d = drop_new(DR_GOB);
+        d->fluid = fluid;
         d->x = cx; d->y = cy + bfrand(-3, 3);
         d->vx = dir * bfrand(0.5f, 2.6f); d->vy = -bfrand(0.5f, 2.8f);
         d->floor_y = y + bfrand(0, 3);
@@ -135,6 +141,7 @@ void blood_hit(const RValue *victim_ref, double damage) {
         g->left = (short)(8 + heavy * 18);
         g->dir = (signed char)dir;
         g->power = (unsigned char)(heavy * 255);
+        g->fluid = fluid;
     }
 }
 
@@ -147,12 +154,31 @@ static void gush_step(void) {
         float x = (float)fight_builtin(f, &g_VAR_x), y = (float)fight_builtin(f, &g_VAR_y);
         if (!bfinite(x) || !bfinite(y)) { g->left = 0; continue; }
         float heavy = g->power / 255.0f, fade = bclamp(g->left / 12.0f, 0.3f, 1);
-        spray(x + g->dir * 2, y - bfrand(22, 28), y, g->dir, heavy * 0.5f, 1 + (int)(heavy * 3 * fade), 0.75f);
+        spray(x + g->dir * 2, y - bfrand(22, 28), y, g->dir, heavy * 0.5f, 1 + (int)(heavy * 3 * fade), 0.75f, g->fluid);
         g->left--;
     }
 }
 
+static int coolant_colour(const Drop *d, float *alpha) {   /* the robot: green coolant, black oil */
+    int r, g, b;
+    if (d->kind == DR_STAIN) {
+        float u = bclamp((float)d->t / d->life, 0, 1);
+        r = 16; g = (int)(48 - 20 * u); b = (int)(32 - 10 * u);
+        *alpha = 0.85f * (1 - u * u);
+    } else if (d->kind == DR_MIST) {
+        float u = bclamp((float)d->t / d->life, 0, 1);
+        r = 110; g = 230; b = 170;
+        *alpha = 0.42f * (1 - u) * (1 - u);
+    } else {
+        static const unsigned char base[3][3] = { { 60, 236, 150 }, { 28, 170, 104 }, { 26, 32, 30 } };
+        float u = bclamp(d->t / 40.0f, 0, 1);
+        r = base[d->tone][0]; g = (int)(base[d->tone][1] - (d->tone < 2 ? 40 * u : 0)); b = base[d->tone][2];
+        *alpha = 1;
+    }
+    return r | (g << 8) | (b << 16);
+}
 static int blood_colour(const Drop *d, float *alpha) {
+    if (d->fluid) return coolant_colour(d, alpha);
     int r, g, b;
     if (d->kind == DR_STAIN) {                           /* drying: darker and browner as it fades */
         float u = bclamp((float)d->t / d->life, 0, 1);

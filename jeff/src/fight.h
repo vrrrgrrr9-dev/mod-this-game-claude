@@ -35,6 +35,9 @@ bool fx_frame_host(CInstance *s);      /* blood.c: o_control_game, or the first 
 void impact_hit_begin(CInstance *hitbox, CInstance *victim_fighter);  /* impact.c: scr_collision_hitmask starts */
 void impact_hit_end(void);
 void impact_hit_landed(CInstance *victim_controller, double damage, bool ko);   /* combat_subtract */
+CInstance *impact_current_hitbox(void);         /* the hitbox / fighter of the collision in progress (else 0) */
+CInstance *impact_current_victim(void);
+void emerald_hit_landed(CInstance *hitbox, CInstance *victim_fighter, float damage);   /* emerald.c: effects */
 
 void creator_step_before(CInstance *s);
 void creator_step_after(CInstance *s);

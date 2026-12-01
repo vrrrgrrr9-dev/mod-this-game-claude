@@ -266,6 +266,63 @@ def ember(img, k, n):                # a rising emerald ember (overdrive)
     ellipse(d, cx, cy, s + 1, s + 1, rgba(E1, 160)); ellipse(d, cx, cy, s, s, rgba(E3))
 
 
+def pixel(img, k, n):                # a white dot with a soft rim: sparks and lightning are drawn from it
+    d = ImageDraw.Draw(img)
+    d.rectangle((0, 0, 3, 3), fill=(255, 255, 255, 110)); d.rectangle((0, 1, 3, 2), fill=(255, 255, 255, 255))
+
+
+def puff(img, k, n):                 # a soft lumpy cloud (smoke, dust), white: tinted at runtime
+    w, h = img.size; rnd = random.Random(12 + k)
+    blobs = [(w / 2 + rnd.uniform(-4, 4), h / 2 + rnd.uniform(-3, 3), rnd.uniform(5, 8)) for _ in range(5)]
+    for y in range(h):
+        for x in range(w):
+            v = 0.0
+            for bx, by, r in blobs:
+                q = 1 - ((x - bx) ** 2 + (y - by) ** 2) / (r * r)
+                if q > v: v = q
+            if v > 0: img.putpixel((x, y), (255, 255, 255, int(255 * min(1, v * 1.6) ** 1.2)))
+
+
+def chip(img, k, n):                 # a broken armour plate fragment, turning (4 frames)
+    d = ImageDraw.Draw(img); w, h = img.size; cx, cy = w / 2, h / 2
+    a = k * math.pi / 4
+    pts = [(cx + 3.2 * math.cos(a + t), cy + 2.2 * math.sin(a + t)) for t in (0.0, 2.2, 3.4, 4.9)]
+    d.polygon(pts, fill=(46, 170, 112, 255), outline=(7, 18, 15, 255))
+    d.point(pts[0], fill=(176, 255, 212, 255))
+
+
+def scorch(img, k, n):               # a burn on the floor: an elongated soft mark, white (tinted dark / glowing)
+    w, h = img.size; cx, cy = (w - 1) / 2, (h - 1) / 2
+    rnd = random.Random(2)
+    for y in range(h):
+        for x in range(w):
+            r = math.hypot((x - cx) / (w / 2), (y - cy) / (h / 2))
+            r += 0.08 * math.sin(x * 0.7) * math.cos(y * 1.3)
+            if r < 1: img.putpixel((x, y), (255, 255, 255, int(255 * (1 - r) ** 0.8)))
+
+
+def crack(img, k, n):                # cracks torn in the floor, radiating from the middle, white
+    d = ImageDraw.Draw(img); w, h = img.size; cx, cy = w // 2, h // 2
+    rnd = random.Random(8)
+    for i in range(7):
+        a = rnd.uniform(-0.5, 0.5) + (math.pi if i % 2 else 0)
+        x, y = cx, cy
+        for j in range(5):
+            nx = x + math.cos(a) * rnd.uniform(5, 9); ny = y + math.sin(a) * rnd.uniform(0.5, 3) * (1 if rnd.random() < 0.5 else -1)
+            ny = max(1, min(h - 2, ny))
+            d.line([(x, y), (nx, ny)], fill=(255, 255, 255, 255), width=1)
+            x, y = nx, ny; a += rnd.uniform(-0.4, 0.4)
+    d.ellipse((cx - 3, cy - 2, cx + 3, cy + 2), fill=(255, 255, 255, 255))
+
+
+def ray(img, k, n):                  # a light ray: bright at its root, fading out along it
+    w, h = img.size; cy = (h - 1) / 2
+    for x in range(w):
+        for y in range(h):
+            t = x / (w - 1); q = 1 - abs(y - cy) / (h / 2) * (0.6 + 0.4 * t)
+            if q > 0: img.putpixel((x, y), (255, 255, 255, int(255 * q * (1 - t) ** 1.5)))
+
+
 FX = {
     'rail_body': (32, 24, 4, 0, 12, rail_body),
     'rail_head': (48, 48, 6, 24, 24, rail_head),
@@ -288,6 +345,12 @@ FX = {
     'steam': (24, 24, 6, 12, 19, steam),
     'odring': (128, 128, 8, 64, 64, odring),
     'ember': (8, 8, 4, 4, 4, ember),
+    'pixel': (4, 4, 1, 0, 2, pixel),
+    'puff': (24, 24, 2, 12, 12, puff),
+    'chip': (8, 8, 4, 4, 4, chip),
+    'scorch': (96, 16, 1, 48, 8, scorch),
+    'crack': (96, 24, 1, 48, 12, crack),
+    'ray': (64, 8, 1, 0, 4, ray),
 }
 
 

@@ -195,6 +195,8 @@ def draw_body(cv, rig):
     p = rig.p
     T = rig.T
     # thruster pack (behind) and its flames
+    global LAST_NOZZLE
+    LAST_NOZZLE = T(-14, 4)                                         # (where the code's exhaust comes out: manifest.py)
     cv.part([T(x, y) for x, y in ((-8, 24), (-15, 22), (-17, 12), (-14, 6), (-8, 8))], S[1], S[2], S[0])
     cv.part([T(x, y) for x, y in ((-16, 9), (-12, 9), (-12, 5), (-16, 5))], S[2], S[3], S[0])
     if p['thrust'] > 0:

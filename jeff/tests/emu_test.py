@@ -2252,8 +2252,8 @@ em_loaded = {v[0] for v in sprites.values() if str(v[0]).startswith('emerald_')}
 check(menu.get('char_name') == 'Emerald Bot' and menu.get('char_title') == 'Jade Sentinel Mk-III' and
       menu.get('char_obj') == 690 and sprites.get(int(menu.get('char_face')), ('',))[0] == 'emerald_bot_face.png',
       'roster entry: name, title, object 690 and its own face card')
-check(len(em_loaded) == 84 and sum(1 for v in sounds.values() if str(v).startswith('emerald_')) == 12,
-      f'its 31 strips, their 31 OVERDRIVE twins, 21 effects + the face, and 12 sounds loaded ({len(em_loaded)})')
+check(len(em_loaded) == 90 and sum(1 for v in sounds.values() if str(v).startswith('emerald_')) == 12,
+      f'its 31 strips, their 31 OVERDRIVE twins, 27 effects + the face, and 12 sounds loaded ({len(em_loaded)})')
 check(any(c[0] == 'object_set_sprite' and c[1] == 690 for c in calls), 'the select preview is its stand strip')
 glob.set('game_gm', 2.0)
 calls.clear(); call('jeff_get_char', menu.ptr, menu.ptr, ret, 1, argv)
@@ -2704,6 +2704,85 @@ check(len(center) == 10 and len(side) >= 8, f'ten burning hits on the target, th
 check(len(blow) == 1 and abs(blow[0].get('stats_dmg') - 64 * 1.3 * 14) < 0.01, 'and the blow (14x, overdriven)')
 check(em_foe_ctrl.get('can_move') == 1 and em_ctrl.get('can_gethurt') == 1, 'everyone let go')
 check(no_bad_draws(), 'no invalid sprite draws')
+em_fresh(); em_reset()
+print('[34r] Emerald Bot effects')
+def drawn_of(name, blend_mode=None):
+    return [c for c in calls if c[0] == 'draw' and em_name(c[1]) == name and (blend_mode is None or c[3] == blend_mode)]
+em_fresh(); em_reset(foe_x=3060)
+hb = new_inst(224); hb.set('x', 3050); hb.set('y', 262); hb.set('obj_parent', em_ctrl.id)
+calls.clear()
+call('emerald_hit_landed', hb.ptr, em_foe.ptr, fargs=(80.0,))
+em_tick()
+sp = drawn_of('emerald_fx_pixel.png', 1)
+check(len(sp) >= 6 and all(abs(c[6] - 3050) < 40 for c in sp), f'its blow lands: plasma sparks fly where it struck ({len(sp)})')
+hb2 = new_inst(224); hb2.set('x', 3006); hb2.set('y', 270); hb2.set('obj_parent', em_foe_ctrl.id)
+em_foe_ctrl.set('plr_child', em_foe.id)
+calls.clear()
+call('emerald_hit_landed', hb2.ptr, em.ptr, fargs=(400.0,))
+for _ in range(3): em_tick()
+check(drawn_of('emerald_fx_chip.png') and len(drawn_of('emerald_fx_pixel.png', 1)) >= 6, 'it is hit: sparks and armour chips off its plates')
+calls.clear()
+call('emerald_hit_landed', hb.ptr, em_foe.ptr, fargs=(float('nan'),))
+call('emerald_hit_landed', 0, em_foe.ptr, fargs=(80.0,))
+check(True, 'no hitbox / a NaN hit: nothing (no crash)')
+em_reset(foe_x=3400)
+em.set('y', 200); em_ctrl.set('is_onair', 1); em.set('vspeed', 0)
+noz = []
+for t in range(60):
+    calls.clear(); em_tick()
+    if em_ctrl.get('is_onair') == 1 and t < 8:
+        noz += [c for c in calls if c[0] == 'draw' and em_name(c[1]) == 'emerald_fx_glow.png' and c[3] == 1
+                and em.get('x') - 30 < c[6] < em.get('x') - 4 and em.get('y') - 40 < c[7] < em.get('y')]
+    if em_ctrl.get('is_onair') == 0: break
+calls.clear()
+for _ in range(3): em_tick()
+check(noz, f'in the air: thruster exhaust out of the nozzle behind it ({len(noz)})')
+check(drawn_of('emerald_fx_puff.png', 0), 'it lands: dust thrown both ways')
+em_reset(foe_x=3060)
+shown, hb_, _ = em_chain(50)
+calls.clear(); em_tick()
+check(drawn_of('emerald_fx_crack.png') and drawn_of('emerald_fx_scorch.png'), 'Meteor Stomp leaves a glowing crack and a scorch on the floor')
+em_reset(foe_x=3300)
+bolts_seen = 0
+calls.clear(); em.set('combo_next', 100); call('emerald_alarm3', em.ptr, em.ptr)
+for t in range(45):
+    calls.clear(); em_tick()
+    if 22 < t < 37: bolts_seen += len([c for c in drawn_of('emerald_fx_pixel.png', 1) if abs(c[9]) > 0.5])
+    if t == 37: rail_flash = [c for c in calls if c[0] == 'rect' and c[3] >= 1279 and c[4] >= 719]
+for _ in range(60):
+    em_tick(draw=False)
+    if em_ctrl.get('is_attacking') == 0: break
+check(bolts_seen >= 4, f'the rail charges: lightning crawls into the muzzle ({bolts_seen} strokes)')
+check(rail_flash, 'it fires: the screen flashes')
+em_reset(foe_x=3400)
+em_ctrl.set('plr_hp', 500); em_ctrl.set('plr_maxhp', 3400)
+calls.clear()
+for _ in range(20): em_tick()
+check(len(drawn_of('emerald_fx_puff.png', 0)) >= 2, 'worn down: it smokes')
+em_ctrl.set('plr_hp', 3400)
+em_ctrl.set('is_dead', 1)
+calls.clear(); em_tick(); em_tick()
+check(len(drawn_of('emerald_fx_pixel.png', 1)) >= 20 and drawn_of('emerald_fx_chip.png') and
+      any(c[0] == 'rect' and c[3] >= 1279 for c in calls), 'knocked out: it blows apart at the seams (sparks, chips, a flash)')
+for _ in range(30): em_tick(draw=False)
+calls.clear(); em_tick()
+check(drawn_of('emerald_fx_puff.png', 0), 'and smokes where it lies')
+em_ctrl.set('is_dead', 0)
+em_fresh(); em_reset(foe_x=3400)
+em_double_tap()
+calls.clear()
+for _ in range(60): em_tick()
+check(len(drawn_of('emerald_fx_pixel.png', 1)) >= 10, 'OVERDRIVE: lightning crawls over its plates')
+em_fresh(); em_reset(foe_x=3400)
+state['test_room'] = 515; call('blood_draw', match.ptr, match.ptr)       # (a fresh room: an empty pool)
+rv_write(hp_slot, 3000); rv_write(damage_slot, 400); rv_write(victim_ref, em_ctrl.id)
+call('combat_subtract', hp_slot, damage_slot, victim_ref, hit_args, 2)
+calls.clear(); call('blood_draw', match.ptr, match.ptr)
+state.pop('test_room')
+cols = [c[1] for c in calls if c[0] == 'colour']
+green = [c for c in cols if ((c >> 8) & 255) > (c & 255) + 40]
+red = [c for c in cols if (c & 255) > ((c >> 8) & 255) + 60]
+check(green and not red, f'the robot bleeds green coolant and black oil, not blood ({len(green)} coolant draws)')
 em_fresh(); em_reset()
 state.pop('cam')
 

@@ -176,6 +176,8 @@ void impact_hit_end(void) {
     g_cur_fighter = 0;
     g_cur_reeling = false;
 }
+CInstance *impact_current_hitbox(void) { return g_cur_hitbox; }
+CInstance *impact_current_victim(void) { return g_cur_fighter; }
 
 static Streak *streak_for(int victim) {
     Streak *oldest = &g_streak[0];

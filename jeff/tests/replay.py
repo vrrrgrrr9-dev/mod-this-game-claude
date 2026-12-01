@@ -624,6 +624,8 @@ elif SCEN.startswith('emerald'):         # Emerald Bot Mk-II: every move, both s
         for b in (sb, eb):
             state['blend'] = 0
             call('emerald_draw', b.ptr, b.ptr)
+        state['blend'] = 0
+        call('blood_draw', bmatch.ptr, bmatch.ptr)
         if gui:
             sv = (VX, VY, Z); VX, VY, Z = 0.0, 0.0, 1
             state['blend'] = 0
@@ -650,6 +652,8 @@ elif SCEN.startswith('emerald'):         # Emerald Bot Mk-II: every move, both s
     # a stagger pushed back by hforce, a launch (vforce) on a knockdown, then down on the floor for a while
     react = dict(kind=None, t=0, push=0.0)
     seen = [next_id[0]]
+    vref = alloc(16); bmatch = new_inst(28)                           # (the blood's host: the match controller)
+    sc.set('plr_child', sb.id); sc.set('plr_maxhp', 3400)
     MASK = {656: 20, 658: 24, 659: 32, 660: 64}
     def partner_hits():
         new = [insts[k] for k in sorted(insts) if k >= seen[0] and insts[k].obj == 224]
@@ -661,6 +665,11 @@ elif SCEN.startswith('emerald'):         # Emerald Bot Mk-II: every move, both s
             if h.get('obj_parent') != ec.id or hx + hw < px - 13 or hx - hw > px + 13 or hy + hh < py - 40 or hy - hh > py:
                 continue
             if react['kind'] == 'down': continue
+            dmg = float(h.get('stats_dmg') or 40)                        # the game's own effects of a landed hit
+            call('emerald_hit_landed', h.ptr, sb.ptr, fargs=(dmg,))
+            rv_write(vref, sc.id)
+            uc.reg_write(UC_ARM64_REG_D0, struct.unpack('<Q', struct.pack('<d', dmg))[0])
+            call('blood_hit', vref)
             if h.get('can_knock') == 1:
                 react.update(kind='launch', t=0)
                 sb.set('vspeed', h.get('vforce') or -6.0); sb.set('hspeed', h.get('hforce') or 0.0)
@@ -710,6 +719,47 @@ elif SCEN.startswith('emerald'):         # Emerald Bot Mk-II: every move, both s
         react.update(kind=None, t=0, push=0.0); sc.set('is_hurt', 0); sc.set('is_fallen', 0)
         sb.set('sprite_index', sb.get('spr_stand')); sb.set('hspeed', 0); sb.set('vspeed', 0); seen[0] = next_id[0]
     def jump(): eb.set('y', 228); eb.set('vspeed', -2); ec.set('is_onair', 1)
+    if SCEN == 'emerald4':                                           # the effects
+        def run_start(): eb.set('hspeed', 7.0)
+        place(150, 380); marks['WALK: footstep dust'] = len(frames)
+        eb.set('sprite_index', eb.get('spr_walk')); eb.set('image_speed', 0.34)
+        for _ in range(36): eb.set('hspeed', 3.5); both(False)
+        marks['JUMP: thrusters, a dusty landing'] = len(frames)
+        eb.set('vspeed', -7.8); eb.set('y', 299); ec.set('is_onair', 1)
+        for _ in range(48):
+            eb.set('sprite_index', eb.get('spr_jump') if (eb.get('vspeed') or 0) < 0 else eb.get('spr_fall'))
+            both(False)
+            if ec.get('is_onair') == 0: break
+        eb.set('sprite_index', eb.get('spr_stand'))
+        for _ in range(14): both(False)
+        place(280, 360); erun('HITS LAND: sparks, coolant', 1, tail=20)
+        place(280, 350); erun('METEOR STOMP: a burning crack', 50, tail=30)
+        place(160, 430); erun('RAIL CANNON: lightning, flash, steam', 100, press=False, tail=20)
+        place(200, 440); erun('DRONES + EMP: trails, lightning', 110, press=False, tail=16)
+        place(250, 330); marks['OVERDRIVE: the burst, the crackle'] = len(frames)
+        for k in (1, 0, 1): ec.set('key_defend', k); both(False)
+        ec.set('key_defend', 0)
+        for _ in range(60): both(False)
+        place(180, 300); erun('GRAPPLE: the slam', 50, press=False, setup=run_start, tail=30)
+        place(250, 400); marks['FULL ARRAY: the crater'] = len(frames)
+        ec.set('plr_energy', 100); ec.set('key_defend', 1); ec.set('keyp_special', 1)
+        both(False, True)
+        ec.set('key_defend', 0); ec.set('keyp_special', 0)
+        for _ in range(230): both(False, True)
+        place(250, 420); marks['WORN DOWN: smoke and sparks'] = len(frames)
+        ec.set('plr_hp', 500); ec.set('plr_maxhp', 3400)
+        for _ in range(70): both(False)
+        marks['CHARGING'] = len(frames)
+        eb.set('sprite_index', eb.get('spr_charge'))
+        for _ in range(60): both(False)
+        ec.set('plr_hp', 3400)
+        place(250, 330); marks['K.O.: it blows apart'] = len(frames)
+        sc.set('is_dead', 1); ectrl.set('is_dead', 1); sc.set('is_fallen', 1)
+        react.update(kind='down', t=999); sb.set('sprite_index', sb.get('spr_fallen'))
+        for _ in range(110): both(False)
+        print('marks', marks)
+        for i, im in enumerate(frames): im.save(os.path.join(OUT, f'f{i:04d}.png'))
+        print('frames', len(frames)); sys.exit(0)
     if SCEN == 'emerald3':                                           # Mk-III: only what is new
         def run_start(): eb.set('hspeed', 7.0)                       # (running)
         def tap_shield():

@@ -1,5 +1,34 @@
 # Jeff, Black Holing Scyther and Grey — new fighters for the WOTU Coco mod
 
+## v24 Emerald Bot effects
+
+A full effects pass on Emerald Bot:
+
+- **Hits:** blows that land throw plasma sparks where they strike, more for heavier blows. When it is
+  hit, sparks and armour chips fly off its plates.
+- **Coolant instead of blood:** it bleeds glowing green coolant and black oil instead of red blood.
+  The Blood switch still covers it.
+- **Thrusters:** exhaust comes out of its back nozzle when it jumps, runs, dashes, dives or stomps,
+  and while it is overdriven. Landings kick up dust, and so do its footsteps.
+- **Marks on the floor:** Twin Hammer, Pulse Slam, Meteor Stomp, the grapple's slam, Thruster Dive and
+  the OVERDRIVE burst leave glowing scorch marks and cracks that cool over a few seconds. ORBITAL
+  JUDGMENT leaves a burning crater that throws embers and rock, then smokes.
+- **Lightning:**
+  - It crawls into the rail cannon's muzzle as it charges.
+  - It bursts out of the EMP (and reaches the opponent) and out of the OVERDRIVE burst.
+  - It crawls over its plates while it is overdriven.
+- **RAIL CANNON:**
+  - The screen flashes as it fires.
+  - Sparks blow back out of the breech, and the far end throws sparks and debris.
+  - Motes drift off the beam, and the barrel steams as it cools.
+- **DRONE SWARM:** the drones leave exhaust trails.
+- **Damage and KO:** under 30% HP it smokes and sparks. When it is knocked out it blows apart at the
+  seams (sparks, chips, lightning, a flash), then lies smoking while its core flickers out.
+- **Charging and victory:** when it charges energy, motes rise around it, rings pulse at its feet and
+  lightning climbs to its core. The victory pose throws light rays from its core.
+- **Screen flashes:** the biggest moments (the rail shot, the OVERDRIVE burst, the pillar's blow) flash
+  the screen.
+
 ## v23 Emerald Bot Mk-III
 
 More Emerald Bot, on top of everything in v22:

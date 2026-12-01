@@ -15,6 +15,30 @@ Scratch root: `S=/tmp/claude-0/-home-user-mod-this-game-claude/51a3ce15-244d-502
 - Run python art/move scripts WITHOUT `-I` (they import sibling modules): `$S/venv/bin/python art/grey/moves.py <out.h>`.
 - Deliverables go in `$S/deliver`. Last shipped: `WOTU_COCO69_Jeff_Scyther_Grey_v10.apk`.
 
+## v24 (Emerald Bot effects) — BUILT
+User: "Add more effects to emerald bot".
+- Art: fx `pixel` (4x4, origin 0,2: strokes / sparks / lightning are stretched + rotated from it), `puff` (smoke /
+  dust, tinted), `chip` (armour fragment, 4 turning frames), `scorch`, `crack` (floor decals, tinted dark and
+  glowing), `ray` (victory rays). mech.LAST_NOZZLE -> k_em_points is now {fist, core, nozzle} x,y (6 values).
+- Engine (emerald.c, per bot): `Part part[160]` ring (PT_SPARK streaks + 2 floor bounces, PT_CHIP tumbling +
+  bounces, PT_SMOKE, PT_EXHAUST, PT_DUST, PT_PLASMA), `Bolt bolt[12]` (jagged lightning re-jittered every frame,
+  drawn as `stroke()`s: glow + core), `Decal decal[10]` (char + a glow that cools as (1-u)^3), `flash` (GUI
+  additive rect, x0.72 a step). vfx_step every step (the strike too); decals drawn under the bot, the rest over.
+  `screen_angle` (polynomial atan2) for strokes.
+- Hooks: `ambient_fx` (landing dust after >6 airborne frames, nozzle exhaust by state, footstep dust on walk 0/4
+  and run 0/3, <30% HP smoke + sparks, KO explosion on is_dead's rising edge then smoke 240 frames, charge motes,
+  OVERDRIVE crackle). `emerald_hit_landed(hitbox, victim, damage)` from combat_subtract via
+  `impact_current_hitbox()/impact_current_victim()` (impact.c's collision bookkeeping): its own landed blows ->
+  plasma sparks at the contact (clamped to the victim's body), it being hit -> sparks + chips. Per-move: hammer
+  crack, slam scorch + lightning, stomp crack + scorch + chips + flash, dive scorch, charge dust, rail (charge
+  lightning, fire flash + breech sparks, far-end sparks/chips, beam motes, cooling steam), drones (exhaust trails,
+  EMP lightning incl. one to the opponent, flash), grapple (catch sparks, reel dust, slam crack + flash), OD burst
+  (lightning, sparks, scorch, flash), vent smoke, pillar (crater decals, embers, rock, blow flash/chips/sparks,
+  smoke after).
+- Coolant: blood.c `Drop.fluid` (+ Gush) = 1 when the victim fighter is OBJ_EMERALD_BOT -> `coolant_colour`.
+- Tests: emu_test [34r]; fuzz_emerald also fires emerald_hit_landed with random hitboxes/victims/NaN damage.
+  Preview: replay `emerald4` (the replay now calls emerald_hit_landed + blood_hit for the partner's hits).
+
 ## v23 (Emerald Bot Mk-III) — BUILT
 User: "upgrade emerald bot more" (after asking for an impact-frames toggle: it is already the Cheats panel's last
 switch, they hadn't seen it).

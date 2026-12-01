@@ -18,15 +18,16 @@ def sprites():
 
 
 def points():
-    """per animation frame: the front fist / cannon tip and the chest core, from the origin, facing right"""
+    """per animation frame: the front fist / cannon tip, the chest core and the thruster nozzle, from the origin,
+    facing right"""
     import mech
     out = {}
     for n, (k, keys, loop) in ANIMS.items():
         rows = []
         for p in mech.animate(keys, k, loop):
             m = mech.render(p)[1]
-            c = mech.LAST_CORE
-            rows.append((round(m[0] - OX), round(m[1] - OY), round(c[0]), round(c[1])))
+            c, z = mech.LAST_CORE, mech.LAST_NOZZLE
+            rows.append((round(m[0] - OX), round(m[1] - OY), round(c[0]), round(c[1]), round(z[0]), round(z[1])))
         out[n] = rows
     return out
 
@@ -46,8 +47,8 @@ def header():
     o.append('static const char k_emerald_sounds[ES_COUNT][24] = {')
     o += [f'    "emerald_{n}.pcm",' for n in SOUNDS]
     o.append('};')
-    # every body frame's front fist / cannon tip and chest core: k_em_points[k_em_point_first[anim] + frame]
-    # = {fist x, fist y, core x, core y} from the origin, facing right (k_em_point_first: -1 = none)
+    # every body frame's front fist / cannon tip, chest core and thruster nozzle: k_em_points[k_em_point_first[anim]
+    # + frame] = {fist x, y, core x, y, nozzle x, y} from the origin, facing right (k_em_point_first: -1 = none)
     pts = points()
     first, flat = [], []
     where = {}
@@ -62,9 +63,9 @@ def header():
             first.append(-1)
     o.append(f'#define EM_POINT_COUNT {len(flat)}')
     o.append('static const int16_t k_em_point_first[EM_SPRITE_COUNT] = {' + ', '.join(map(str, first)) + '};')
-    o.append('static const int8_t k_em_points[EM_POINT_COUNT][4] = {')
-    for i in range(0, len(flat), 6):
-        o.append('    ' + ' '.join('{%d, %d, %d, %d},' % q for q in flat[i:i + 6]))
+    o.append('static const int8_t k_em_points[EM_POINT_COUNT][6] = {')
+    for i in range(0, len(flat), 4):
+        o.append('    ' + ' '.join('{%d, %d, %d, %d, %d, %d},' % q for q in flat[i:i + 4]))
     o.append('};')
     return '\n'.join(o) + '\n'
 

@@ -122,6 +122,12 @@ for f in range(int(FRAMES)):
         call2('emerald_gui', ch.ptr, ch.ptr)
         if any(c[0] == 'BAD_SPRITE_DRAW' for c in calls): bad.append(('BAD_SPRITE_DRAW', f))
         if state['blend'] != 0: bad.append(('BLEND_LEFT_ADDITIVE', f)); state['blend'] = 0
+        if rng.random() < 0.06:                                             # an accepted hit's effects
+            hb = new_inst(224); hb.set('x', ch.get('x') + rng.uniform(-60, 60)); hb.set('y', 300 - rng.uniform(0, 80))
+            hb.set('obj_parent', rng.choice(fighters)['ctrl'].id if rng.random() < 0.9 else -4)
+            victim = rng.choice(fighters)['ch']
+            uc.reg_write(UC_ARM64_REG_S0, struct.unpack('<I', struct.pack('<f', rng.choice([1.0, 64.0, 900.0, 1e30, float('nan'), -5.0])))[0])
+            call2('emerald_hit_landed', hb.ptr if rng.random() < 0.95 else 0, victim.ptr)
         if rng.random() < 0.08:
             victim = rng.choice(fighters)
             rv_write(hp_slot, 1000); rv_write(dmg_slot, rng.choice([1, 40, 72, 900, 1e9, -3, float('nan')]))
