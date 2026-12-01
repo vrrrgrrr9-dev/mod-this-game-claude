@@ -23,7 +23,7 @@ User: "Infinite mana worked, make a system that does mana replenishment infinite
   is held, decompiled c_plrstep.c ~2140) up to plr_maxenergy; a drop in plr_energy (spent) starts a 30-frame wait.
   Per-controller state `Regen regen[8]` keyed by instance id (stalest slot reused), once a frame by g_mod_frames.
   `fight_delta()` (combat.c) is now shared with impact.c's playback clock.
-- Tests: emu_test [42].
+- Tests: emu_test [42] - 688/688 on the shipped build ($S/rb251); fuzz_emerald seed 5 (switch flipping) clean.
 
 User sent YouTube comments ("See? Please do their requests"), then: "Follow what the comments say (not the
 100 something one though)" -> skip wendyarroyo292's Hakai / "poder al 100" / items request.
