@@ -71,8 +71,7 @@ for f in range(int(FRAMES)):
         mask[0] = rng.choice([0, 1, 1, 0x1001]); call_at2(0x3055e50, 0, 0, mask[0])
     elif r < 0.008: glob.set('game_gm', 1)
     elif r < 0.010: glob.set('game_gm', 2)
-    t = o.get('tick')
-    o.set('tick', max(0.0, t + rng.choice([1, 1, 1, 1, 2, -3, -8, 0])))   # replays now and then
+    o.set('tick', o.get('tick') + 1)                     # the game's tick: one a frame
     udp_sent.clear()
     call2('jeff_frame')
     for pk in udp_sent:
@@ -104,12 +103,20 @@ for f in range(int(FRAMES)):
         elif kind < 0.85: pkt = bytes([201, ord('W'), ord('M'), 1]) + bytes(rng.randint(0, 255) for _ in range(rng.choice([0, 5, 16, 40])))
         else: pkt = bytes([rng.choice([66, 114, 116, 201])]) + bytes(rng.randint(0, 255) for _ in range(20))
         deliver(pkt)
-    for fi, c in zip(fighters, ctrls):
-        c.set('plr_energy', 10.0)
-        call_at2(0x13d1ed4, fi.ptr, fi.ptr, hit_return, 0, 0)
-        if c.get('plr_energy') == 100.0:
-            started += 1
-            if not any(k[0] == int(o.id) for k in seen_T): bad.append(('RULE_WITHOUT_EXCHANGE', f))
+    cur = int(o.get('tick'))
+    ticks = [cur]
+    if rng.random() < 0.15:                              # a rollback: the last few ticks replayed, then this one
+        k = rng.randint(1, 8); ticks = list(range(max(0, cur - k), cur + 1))
+    for t in ticks:
+        o.set('tick', float(t))
+        for fi, c in zip(fighters, ctrls):
+            c.set('plr_energy', 10.0)
+            call_at2(0x13d1ed4, fi.ptr, fi.ptr, hit_return, 0, 0)
+            if c.get('plr_energy') == 100.0:
+                started += 1
+                if not any(key[0] == int(o.id) and key[1] <= t for key in seen_T):
+                    bad.append(('RULE_BEFORE_AN_AGREED_TICK', f, t))
+    o.set('tick', float(cur))
     calls.clear()
     if bad: print('frame', f, 'PROBLEM:', bad[:5]); break
 print('frames', FRAMES, 'rule-active fighter steps', started, 'problems', len(bad))
