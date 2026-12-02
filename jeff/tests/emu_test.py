@@ -3628,5 +3628,271 @@ check(('stock_online_net', OL.ptr) in c, 'a packet that is not ours is left to t
 del insts[OL.id]; del by_ptr[OL.ptr]
 glob.set('game_gm', 1); call('jeff_frame')
 
+print('[44] Impossible poo: a CPU difficulty after Very hard (the button, the saved switch, the CPU brain, the damage edge)')
+POO = 'impossible_poo.txt'
+call_at(0x3055e50, 0, 0, 0)
+glob.set('game_gm', 1); glob.set('game_freeze', 0); match.set('match_over', 0); call('jeff_frame')
+files.pop(POO, None)
+uc.mem_write(BASE + J['poo_state'], struct.pack('<i', -1))          # the file not read yet
+def stock_click_stub():
+    d = int(glob.get('custom_difficulty'))
+    glob.set('custom_difficulty', float({1: 2, 2: 3, 3: 4, 4: 1}.get(d, d)))
+    calls.append(('stock_click', d))
+HOOKS[BASE + J['stock_difficulty_click']] = stock_click_stub
+HOOKS[BASE + J['stock_difficulty_draw']] = lambda: calls.append(('stock_draw',))
+HOOKS[BASE + ENG['YYGML_draw_set_font']] = lambda: calls.append(('font', W(0)))
+plain_legacy = HOOKS[BASE + ENG['YYGML_CallLegacyFunction']]
+def legacy_text():
+    if 'draw_text_colour' in VAR_ID.get(sW(4), '?'):
+        a = args_pp(8, X(5))
+        calls.append(('text_colour', a[2][1], a[0][1], a[1][1], int(a[3][1]), a[7][1]))
+        rv_write(X(2), None); ret_x(X(2)); return
+    return plain_legacy()
+HOOKS[BASE + ENG['YYGML_CallLegacyFunction']] = legacy_text
+sprites[770] = 'difficulty marks'; sprites[1770] = 'difficulty button'
+btn = new_inst(4410)
+for k, v in dict(x=200, y=100, sprite_index=1770, image_index=0, image_alpha=1.0).items(): btn.set(k, v)
+btn.set('txt', ('str', 'Difficulty'))
+glob.set('col_buttons', float(0x33cc66))
+def click():
+    calls.clear(); call_at(0x170403c, btn.ptr, btn.ptr); return list(calls)
+def draw(room):
+    state['test_room'] = room; calls.clear(); call_at(0x170455c, btn.ptr, btn.ptr); return list(calls)
+glob.set('custom_difficulty', 4.0)
+check(call('impossible_poo') == 0 and ('stock_draw',) in draw(13), 'no file yet: Very Hard is Very Hard, drawn the stock way')
+c = click()
+check(not [x for x in c if x[0] == 'stock_click'] and glob.get('custom_difficulty') == 4 and files.get(POO) == [1.0],
+      f'a click on Very Hard: Impossible poo (the number stays 4, our file says 1) {files.get(POO)}')
+check(call('impossible_poo') == 1, 'Impossible poo is on')
+c = draw(13)
+texts = [x for x in c if x[0] == 'text_colour']
+check(('stock_draw',) not in c and [x[1] for x in texts] == ['Difficulty', 'Difficulty', 'Impossible poo', 'Impossible poo'],
+      f'the button draws our label under the stock title {[x[1] for x in texts]}')
+lab = texts[-1]; shadow = texts[-2]; title = texts[1]
+check(lab[2] == 200 - 6 * 14 / 2 and lab[3] == 90 and shadow[2] == lab[2] - 1 and shadow[3] == 91 and shadow[4] == 0,
+      f'centred like the stock label, with its shadow ({lab[2]}, {lab[3]}) ({shadow[2]}, {shadow[3]})')
+check(title[3] == 66 and title[4] == 0xffffff and ('font', 6) in c and c.index(('font', 6)) < c.index(('font', 0)),
+      'the title above it in its own font, white, then the label font')
+check(lab[4] & 0xff == 0xff and (lab[4] >> 8 & 0xff) == (lab[4] >> 16) and (lab[4] >> 8 & 0xff) < 0x80,
+      f'the label is red ({lab[4]:#08x})')
+check(btn.get('col') == float(0x33cc66), 'self.col is left as the stock draw leaves it (the buttons colour)')
+spr = [x for x in c if x[0] == 'draw']
+check(len(spr) == 1 and spr[0][1] == 1770 and spr[0][10] == 0xffffff, 'the button sprite itself, as the stock draw')
+c = draw(36)
+marks = [x for x in c if x[0] == 'draw' and x[1] == 770]
+check(len(marks) == 5 and [m[6] for m in marks] == [150, 175, 200, 225, 250] and all(m[7] == 118 and m[10] == 0x2020ff for m in marks),
+      f'match setup: five red marks where Very Hard has four {[m[6] for m in marks]}')
+check([x[1] for x in c if x[0] == 'text_colour'] == ['Impossible poo'] * 2, 'no title outside the settings')
+c = draw(2)
+check([x[1] for x in c if x[0] == 'text_colour'] == ['Bots: Impossible poo'] * 2, 'room 2 says "Bots: Impossible poo"')
+c = click()
+check(('stock_click', 4) in c and glob.get('custom_difficulty') == 1 and files.get(POO) == [0.0] and call('impossible_poo') == 0,
+      'a click on Impossible poo: Easy (the switch off, then the stock click)')
+check(('stock_draw',) in draw(13), 'Easy draws the stock way')
+for want in (2, 3, 4):
+    c = click()
+    check(('stock_click', want - 1) in c and glob.get('custom_difficulty') == want, f'then {want} the stock way')
+check(call('impossible_poo') == 0, 'reaching Very Hard again is Very Hard')
+click()
+check(call('impossible_poo') == 1 and glob.get('custom_difficulty') == 4, 'and the next click Impossible poo again')
+uc.mem_write(BASE + J['poo_state'], struct.pack('<i', -1))
+check(call('impossible_poo') == 1, 'kept: a new start reads it back from the file')
+files[POO] = [0.0]; uc.mem_write(BASE + J['poo_state'], struct.pack('<i', -1))
+check(call('impossible_poo') == 0, 'a file saying 0: off')
+files[POO] = [1.0]; uc.mem_write(BASE + J['poo_state'], struct.pack('<i', -1))
+glob.set('custom_difficulty', 3.0)
+check(call('impossible_poo') == 0, 'the switch counts only with the number at 4 (Hard is Hard)')
+c = click()
+check(('stock_click', 3) in c and files.get(POO) == [0.0], 'a click elsewhere clears a stale switch, then steps the stock way')
+check(glob.get('custom_difficulty') == 4 and call('impossible_poo') == 0, 'so Hard steps to Very Hard, not past it')
+click()
+check(call('impossible_poo') == 1, 'Impossible poo')
+
+# ---- the brain
+others = [i for i in insts.values() if i.obj == 431]
+saved_dead = [(i, i.get('is_dead')) for i in others]
+for i in others: i.set('is_dead', 1)
+C2, H2 = new_inst(431), new_inst(431)
+CF, HF = new_inst(523), new_inst(491)
+for k, v in dict(plr_controller=2, plr_team=21, is_dead=0, plr_energy=100.0, plr_maxenergy=100.0, defend_charge=7.0).items(): C2.set(k, v)
+for k, v in dict(plr_controller=1, plr_team=20, is_dead=0, plr_energy=100.0, plr_maxenergy=100.0).items(): H2.set(k, v)
+C2.set('plr_child', CF.id); CF.set('parent', C2.id); H2.set('plr_child', HF.id); HF.set('parent', H2.id)
+CF.set('energy_skill1_cost', 30.0); CF.set('energy_skill2_cost', 60.0)
+KEYS = ('key_left', 'key_right', 'key_up', 'key_down', 'key_defend', 'key_charge', 'keyp_action1', 'keyp_action2', 'keyp_special')
+STOCK_KEYS = dict(key_right=1.0, keyp_action1=1.0)
+def stock_ai_stub():
+    c = by_ptr.get(X(0))
+    if c:
+        for k in KEYS: c.set(k, STOCK_KEYS.get(k, 0.0))
+        calls.append(('stock_ai', c.id))
+    ret_x(X(2))
+HOOKS[BASE + J['stock_ai_veryhard']] = stock_ai_stub
+ai_ret = alloc(16)
+BRAIN_BYTES = int(next(l.split()[1] for l in subprocess.run(['nm', '-S', ELF], capture_output=True, text=True).stdout.splitlines()
+                       if l.endswith(' brains')), 16)
+def reset_fight(dx=40, cf_face=1, hf_face=-1):
+    uc.mem_write(BASE + J['brains'], b'\0' * BRAIN_BYTES)            # a fresh brain for each case
+    for c in (C2, H2):
+        for k in ('is_onair', 'is_attacking', 'is_hurt', 'is_fallen', 'is_defending', 'is_charging'): c.set(k, 0)
+        c.set('can_move', 1)
+    C2.set('plr_energy', 100.0); C2.set('defend_charge', 7.0)
+    CF.set('x', 300); CF.set('y', 250); HF.set('x', 300 + dx); HF.set('y', 250)
+    CF.set('image_xscale', cf_face); HF.set('image_xscale', hf_face)
+def ai(frames=1, new_frame=True):
+    for _ in range(frames):
+        if new_frame: call('jeff_frame')
+        calls.clear(); call_at(0x111c9f0, C2.ptr, C2.ptr, ai_ret, 0, 0)
+    return {k[4:] if k.startswith('key_') else k: C2.get(k) for k in KEYS}
+reset_fight()
+glob.set('custom_difficulty', 3.0)
+k = ai()
+check(('stock_ai', C2.id) in calls and k['right'] == 1 and k['keyp_action1'] == 1 and k['defend'] == 0,
+      'Very Hard and below: the stock script alone')
+glob.set('custom_difficulty', 4.0)
+check(call('impossible_poo') == 1, '(Impossible poo on)')
+# an attack starting in reach is guarded, 9 times out of 10, within 3 frames, and never answered with a hit
+guarded, late, swung = 0, 0, 0
+for ep in range(30):
+    reset_fight(); ai(3)
+    H2.set('is_attacking', 1)
+    swing = False
+    for f in range(4):
+        k = ai()
+        swing = swing or k['keyp_action1'] or k['keyp_action2'] or k['keyp_special']
+        if k['defend']:
+            guarded += 1; late += f >= 3; swung += swing; break
+check(guarded >= 24 and late == 0, f'an attack starting in reach: guarded {guarded}/30, all within 3 frames')
+check(swung == 0, 'and while it comes it never swings into it')
+reset_fight(); ai(3); H2.set('is_attacking', 1)
+k = [ai() for _ in range(4)]
+H2.set('is_attacking', 0)
+check(not ai()['defend'], 'their string over: it stops guarding')
+reset_fight(dx=40, hf_face=1); ai(3); H2.set('is_attacking', 1)
+check(not any(ai()['defend'] for _ in range(4)), 'an attack facing the other way is no threat')
+reset_fight(dx=300); ai(3); H2.set('is_attacking', 1)
+check(not any(ai()['defend'] for _ in range(4)), 'nor one far away')
+# a hitbox of theirs about to touch it: guarded at once
+first = 0
+for ep in range(20):
+    reset_fight(); ai(2)
+    hb = new_inst(224); hb.set('obj_parent', H2.id); hb.set('x', 318); hb.set('y', 250); hb.set('can_defend', 1)
+    k = ai(); first += k['defend'] == 1
+    del insts[hb.id]; del by_ptr[hb.ptr]
+check(first >= 15, f'a hitbox of theirs touching: guarded on the first frame {first}/20')
+reset_fight(); ai(2)
+hb = new_inst(224); hb.set('obj_parent', CF.id); hb.set('x', 318); hb.set('y', 250)
+check(ai()['defend'] == 0, 'its own hitboxes are not threats')
+del insts[hb.id]; del by_ptr[hb.ptr]
+# what cannot be guarded: back off and jump
+dodged, blocked = 0, 0
+for ep in range(20):
+    reset_fight(); ai(2)
+    hb = new_inst(224); hb.set('obj_parent', H2.id); hb.set('x', 318); hb.set('y', 250); hb.set('can_defend', 0)
+    k = ai(); blocked += k['defend'] == 1; dodged += k['left'] == 1 and k['up'] == 1
+    del insts[hb.id]; del by_ptr[hb.ptr]
+check(blocked == 0 and dodged >= 15, f'an unguardable hitbox: never guarded, backed off and jumped {dodged}/20')
+reset_fight(); ai(2); C2.set('defend_charge', 0.0)
+hb = new_inst(224); hb.set('obj_parent', H2.id); hb.set('x', 318); hb.set('y', 250); hb.set('can_defend', 1)
+k = ai()
+check(k['defend'] == 0, 'with its guard broken it does not hold guard')
+del insts[hb.id]; del by_ptr[hb.ptr]
+# their powers in flight (children of the skill parent, 428)
+plain_inum, plain_ifind = HOOKS[BASE + ENG['F_InstanceNumber']], HOOKS[BASE + ENG['F_InstanceFind']]
+def skill_kids(obj): return [i for i in insts.values() if i.obj == 4281] if obj == 428 else None
+def inum_kids():
+    kids = skill_kids(int(args_rv(1, X(4))[0][1]))
+    if kids is None: return plain_inum()
+    rv_write(X(0), len(kids))
+def ifind_kids():
+    a = args_rv(2, X(4)); kids = skill_kids(int(a[0][1]))
+    if kids is None: return plain_ifind()
+    k = int(a[1][1]); rv_write(X(0), kids[k].id if k < len(kids) else -4)
+HOOKS[BASE + ENG['F_InstanceNumber']] = inum_kids; HOOKS[BASE + ENG['F_InstanceFind']] = ifind_kids
+seen = 0
+for ep in range(20):
+    reset_fight(dx=300); C2.set('plr_energy', 100.0); ai(2)
+    shot = new_inst(4281); shot.set('obj_parent', H2.id); shot.set('x', 450); shot.set('y', 240); shot.set('hspeed', -10)
+    k = ai(); seen += k['defend'] == 1
+    del insts[shot.id]; del by_ptr[shot.ptr]
+check(seen >= 15, f'a power flying at it: guarded {seen}/20')
+reset_fight(dx=300); ai(2)
+shot = new_inst(4281); shot.set('obj_parent', H2.id); shot.set('x', 450); shot.set('y', 240); shot.set('hspeed', 10)
+check(ai()['defend'] == 0, 'one flying away is not')
+del insts[shot.id]; del by_ptr[shot.ptr]
+HOOKS[BASE + ENG['F_InstanceNumber']] = plain_inum; HOOKS[BASE + ENG['F_InstanceFind']] = plain_ifind
+# offence
+reset_fight(); ai(2); H2.set('is_hurt', 1)
+k = ai()
+check((k['keyp_action1'] or k['keyp_action2']) and not k['defend'] and not k['left'] and not k['right'],
+      'a hurt fighter in reach: hit it')
+reset_fight(cf_face=-1); ai(2)
+k = ai()
+check(k['right'] == 1 and not (k['keyp_action1'] or k['keyp_action2']), 'facing away: turn first, no swing')
+reset_fight(); ai(2); H2.set('is_fallen', 1)
+k = [ai() for _ in range(5)]
+check(not any(x['keyp_action1'] or x['keyp_action2'] or x['keyp_special'] for x in k), 'over a knocked-down fighter it waits')
+H2.set('is_fallen', 0)
+k = ai()
+check(k['keyp_action1'] or k['keyp_action2'], 'and hits it as it gets up')
+reset_fight(dx=200); H2.set('is_charging', 1)
+k = [ai() for _ in range(3)]
+check(any(x['keyp_special'] for x in k) and any(x['keyp_special'] and x['down'] for x in k),
+      'at range, at a charging fighter: a power (the second one, with mana for both)')
+reset_fight(dx=200); H2.set('is_charging', 1); H2.set('is_defending', 1)
+check(not any(ai()['keyp_special'] for _ in range(3)), 'not at a guarding one')
+reset_fight(dx=300); C2.set('plr_energy', 10.0); ai(1)
+k = ai()
+check(k['charge'] == 1 and not k['left'] and not k['right'], 'far, safe and low on mana: it charges')
+reset_fight(dx=300); C2.set('plr_energy', 10.0); ai(1); H2.set('is_attacking', 1)
+check(ai()['charge'] == 0, 'not while the other one attacks')
+reset_fight(dx=120); C2.set('plr_energy', 100.0)
+k = [ai() for _ in range(3)]
+check(any(x['right'] == 1 for x in k) and not any(x['defend'] or x['left'] for x in k), 'near: it walks straight at it')
+# the string: kept going, ended with the second power
+reset_fight(); ai(2); H2.set('is_hurt', 1)
+C2.set('is_attacking', 0); ai()
+C2.set('is_attacking', 1)
+k = [ai() for _ in range(8)]
+check(all(x['keyp_action1'] or x['keyp_action2'] for x in k), 'it keeps pressing through its own string')
+C2.set('is_attacking', 0)
+k = ai()
+check(k['keyp_special'] == 1 and k['down'] == 1, 'and ends a long string on a reeling fighter with the second power')
+C2.set('is_hurt', 1)
+k = ai()
+check(not any(k[x] for x in k), 'hurt itself: no keys')
+# a second call in the same frame repeats the frame's keys
+reset_fight(); ai(2); H2.set('is_hurt', 1)
+k1 = ai(); k2 = ai(new_frame=False)
+check(k1 == k2, 'twice in one frame: the same keys')
+glob.set('game_gm', 2); call('jeff_frame')
+reset_fight(); H2.set('is_attacking', 1)
+k = ai(new_frame=False)
+check(k['right'] == 1 and k['keyp_action1'] == 1 and k['defend'] == 0, 'online: the stock script alone')
+glob.set('game_gm', 1); call('jeff_frame')
+# the damage edge, only between this CPU and a local player
+reset_fight(); ai(2)
+def hit_by(owner, victim_ctl, victim_fighter, dmg=20, hp=900):
+    hb = new_inst(224); hb.set('obj_parent', owner.id)
+    call('impact_hit_begin', hb.ptr, victim_fighter.ptr)
+    rv_write(hp_slot, hp); rv_write(damage_slot, dmg); rv_write(victim_ref, victim_ctl.id)
+    call('combat_subtract', hp_slot, damage_slot, victim_ref, hit_args, 2)
+    call('impact_hit_end')
+    del insts[hb.id]; del by_ptr[hb.ptr]
+    return rv_read(hp_slot)[1]
+check(hit_by(C2, H2, HF) == 873, 'its hits take 35% more (20 -> 27)')
+check(hit_by(H2, C2, CF) == 886, 'the player\'s hits on it take 30% less (20 -> 14)')
+check(hit_by(C2, H2, HF, dmg=1) == 899 and hit_by(H2, C2, CF, dmg=1) == 899, 'never less than 1')
+check(hit_by(cpu, H2, HF) == 880, 'a CPU that is not running the brain: no change')
+glob.set('custom_difficulty', 3.0)
+check(hit_by(C2, H2, HF) == 880, 'Very Hard and below: no change')
+glob.set('custom_difficulty', 4.0)
+for _ in range(130): call('jeff_frame')
+check(hit_by(C2, H2, HF) == 880, 'the edge lapses two seconds after the brain last ran')
+for i, v in saved_dead: i.set('is_dead', v)
+for i in (C2, H2, CF, HF, btn):
+    insts.pop(i.id, None); by_ptr.pop(i.ptr, None)
+HOOKS[BASE + ENG['YYGML_CallLegacyFunction']] = plain_legacy
+glob.set('custom_difficulty', 2.0); files.pop(POO, None); uc.mem_write(BASE + J['poo_state'], struct.pack('<i', -1))
+
 print('\nRESULT:', 'ALL PASSED' if not fails else f'{len(fails)} FAILED')
 sys.exit(1 if fails else 0)

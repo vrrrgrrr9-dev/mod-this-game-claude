@@ -13,7 +13,44 @@ Scratch root: `S=/tmp/claude-0/-home-user-mod-this-game-claude/51a3ce15-244d-502
 - Replay renderer (rasterizes real draw calls to PNGs): `$S/tools2/replay.py ... <scenario>`
   scenarios: `grey`, `grey2`, `grey3`, `combos`, `moves`, `void`.
 - Run python art/move scripts WITHOUT `-I` (they import sibling modules): `$S/venv/bin/python art/grey/moves.py <out.h>`.
-- Deliverables go in `$S/deliver`. Last shipped: `WOTU_COCO69_Jeff_Scyther_Grey_v10.apk`.
+- Deliverables go in `$S/deliver`. Last shipped: `WOTU_COCO69_v26_Impossible_Poo.apk` (built in `$S/rb26c`).
+
+## v26 (Impossible poo CPU difficulty) — BUILT
+User: "Make emerald bot smarter" -> "I meant make the cpu extremely hard, the name for it is "Impossible poo" and it is
+after "extremely hard" level" -> "I meant very hard difficulty". So: a 5th CPU difficulty after Very Hard.
+- Stock facts (decompiled, `$S/ana/c_diff.c`, `c_diffdraw.c`, `c_plrcontrols.c`, `c_ai_veryhard.c`): global.custom_difficulty
+  1..4, saved by o_menu_config_difficulty Mouse_7 (0x170403c: 1>2>3>4>1, ini_write_real). Its Draw_0 (0x170455c):
+  draw_sprite_ext(self), room 13 = title `txt` font 6 white at y-34 (+black shadow x-1,y+1), then font 0, self.col =
+  global.col_buttons, label (room 2 prefix "Bots: ") at y-10 centred by string_width, room 36 = sprite 770 marks at
+  x-50+25i,y+18 (subimg 0 x difficulty, subimg 1 for the rest of 4). scr_plr_controls picks scr_ai_easy..veryhard by
+  custom_difficulty (also a boss-mode branch that always uses veryhard); difficulty only changes AI + rewards (no stat
+  boosts in stock). scr_ai_veryhard (0x111c9f0) runs with self = CPU controller, writes key_* (bools) on it; skill 1 =
+  keyp_special, skill 2 = key_down + keyp_special. Guard: is_defending = key_defend && !is_onair && can_move &&
+  !is_hurt && !is_attacking && !is_charging && defend_charge > 0 (controller); a guarded hit (hitbox can_defend) costs
+  defend_charge 1 (max 7, +1 per 40 frames) and chip damage; at 0 the guard breaks.
+- `src/impossible.c`: custom_difficulty stays 4 (all stock logic = Very Hard); own switch in `impossible_poo.txt`
+  (file_text real 1/0, read once, poo_state). Mouse_7 hook: 4 && off -> on (no stock call); on -> off + stock (4>1);
+  else clear a stale switch + stock. Draw_0 hook: when on, own draw (same layout; draw_text_colour via
+  YYGML_CallLegacyFunction so the `txt` RValue string is passed as is; label "Impossible poo" pulsing red; room 36:
+  five marks tinted 0x2020ff). scr_ai_veryhard hook: stock first, then (on, fight_local_active, plr_controller 2, alive)
+  the brain re-sets all 9 keys: per-controller Brain[8] (id, frame, rng seeded with id+frame, guard roll per threat
+  episode 90%, react 0-2 frames for melee starts, 0 for hitboxes/shots, guard tail 8 frames while their string goes on,
+  punish window 24 frames after their attack ends, skill cooldown 50, finisher flag after 6 presses on a hurt enemy).
+  Threats: enemy controller is_attacking within 92x60 px facing us; o_mask_hit (224) / OBJ_PARENT_SKILL (428)
+  descendants with obj_parent == enemy controller whose bbox (+14 px) meets ours now or within 3 / 18 frames of
+  hspeed/vspeed. can_defend == 0 (set and false) -> back off + jump. Twice in a frame -> the same keys (only if it chose).
+  Damage: combat_subtract asks impossible_damage_scale(victim): attacker = hitbox obj_parent; CPU whose brain ran in
+  the last 120 frames vs local human (role 1/3): x1.35 dealt, x0.70 taken; whole damage stays whole, min 1.
+- Hooks: elfpatch FEATURE_RAW (0x170403c, [0xd10283ff, 0xfd0023e8], 'difficulty_click'), (0x170455c, [0x6db82beb,
+  0x6d0123e9], 'difficulty_draw'), (0x111c9f0, [0x6db923e9, 0xa9017bfd], 'ai_veryhard'); trampolines in impossible.c
+  (`sub sp, sp, #0xa0` / `stp d11, d10, [sp, #-0x80]!` / `stp d9, d8, [sp, #-0x70]!`); jeff.ld difficulty_click_cont
+  0x1704040, difficulty_draw_cont 0x1704560, ai_veryhard_cont 0x111c9f4. gen_engine: YYGML_draw_set_font
+  (`_Z19YYGML_draw_set_fonti`), VARS custom_difficulty col_buttons defend_charge key_charge, FUNCIDS draw_text_colour.
+- Tests: emu_test [44] (button cycle + file, draw layout per room, guard odds/timing, no swing into attacks, facing,
+  hitboxes/shots/unguardable/guard broken, wake-up, powers at range, charge, string + finisher, hurt, online, damage
+  edge and its lapse). tests/fuzz_impossible.py (random controllers/fighters/hitboxes/shots, deletions, NaN/huge values,
+  online/difficulty flips, clicks/draws; invariants: keys 0/1, never left+right or guard+attack from the brain, stock
+  keys online / below Impossible poo, damage unchanged where the edge does not apply, scaled within range).
 
 ## v25.2 (shared Infinite Mana online) — BUILT
 User asked again for infinite mana online ("Keep it fully online", they meet random players). One-sided: declined
@@ -493,5 +530,6 @@ local-only (`jeff_frame` in `src/hooks.c` forces the cheat word to 0 when `globa
   one-sided online version (asked many times, declined). The unlock switches (chickens, money, unlocks, XP) pass
   online since v25 (menus/shop/save only). Since v25.2 Infinite Mana is also a SHARED online rule: both phones with
   this APK and the switch on agree on it (online_rules.c), then both fighters get it - never one side alone.
+- Impossible poo (v26) is offline only: no CPU brain and no damage edge online.
 - Same signing key / package / version (installs as an update; checked by the build).
 - No model identifiers in commits/code. Don't commit secrets. User email is private.

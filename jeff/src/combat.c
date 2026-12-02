@@ -301,6 +301,19 @@ RValue *combat_collision(CInstance *s, CInstance *o, RValue *ret, int count, RVa
 
 /* These subtraction sites run after the stock collision checks accept the hit. */
 RValue *combat_subtract(RValue *hp, const RValue *damage, const RValue *victim_ref) {
+    RValue scaled;
+    if (numeric(damage) && rv_num(damage) > 0) {   /* Impossible poo: its CPU hits harder and takes less */
+        double k = impossible_damage_scale(fight_instance(victim_ref));
+        if (k != 1) {
+            double d = rv_num(damage), v = d * k;
+            if (d == (double)(long long)d && d < 1e15) {          /* whole damage stays whole */
+                v = (double)(long long)(v + 0.5);
+                if (v < 1) v = 1;
+            }
+            scaled = rv_real(v);
+            damage = &scaled;
+        }
+    }
     if (numeric(damage) && rv_num(damage) > 0) blood_hit(victim_ref, rv_num(damage));
     bool protect = false;
     if (numeric(damage) && rv_num(damage) > 0 && local_cheat_enabled(CHEAT_INFINITE_HP)) {

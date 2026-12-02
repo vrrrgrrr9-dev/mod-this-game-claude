@@ -26,6 +26,7 @@ FUNCS = {  # C name -> mangled engine symbol
     'YYGML_draw_self': '_Z15YYGML_draw_selfP9CInstance',
     'YYGML_shader_reset': '_Z18YYGML_shader_resetv',
     'YYGML_draw_set_alpha': '_Z20YYGML_draw_set_alphaf',
+    'YYGML_draw_set_font': '_Z19YYGML_draw_set_fonti',
     'YYGML_draw_set_colour': '_Z21YYGML_draw_set_colouri',
     'YYGML_draw_rectangle': '_Z20YYGML_draw_rectangleffffb',
     'YYGML_draw_text_transformed_color': '_Z33YYGML_draw_text_transformed_colorffPKcfffiiiif',
@@ -143,9 +144,10 @@ selected mouse_x mouse_y spr_punch2 spr_punch3 spr_kick1 spr_kick2 spr_kick3
 itemobj item_id bought price spr_skill1 spr_skill2 charsel_char charsel_unlocked
 temp_combo1 temp_combo2 temp_seccombo1 temp_seccombo2 temp_skill1 temp_back temp_backcol temp_bottom temp_bottomcol temp_design temp_designcol temp_face temp_facecol temp_feet temp_feetcol temp_hair temp_haircol temp_hat temp_hatcol temp_mask temp_maskcol temp_overall temp_overallcol temp_overtop temp_overtopcol temp_top temp_topcol temp_skill2 txt
 atk atk_hit cd_toxic_dmg audio_voice_cd blend appear dissapear charsel_id deltatime
-async_load socket tick otherplrip otherplrport'''.split()
+async_load socket tick otherplrip otherplrport
+custom_difficulty col_buttons defend_charge key_charge'''.split()
 FUNCIDS = ['display_get_gui_width', 'display_get_gui_height', 'instance_exists', 'array_length_1d',
-           'instance_create_depth']
+           'instance_create_depth', 'draw_text_colour']
 
 def main():
     so, ld_out, h_out = sys.argv[1:4]

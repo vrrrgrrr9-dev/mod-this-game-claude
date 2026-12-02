@@ -52,6 +52,7 @@ void   YYGML_shader_reset(void);
 void   YYGML_draw_text_color(float x, float y, const char *text, int top_left, int top_right,
                             int bottom_right, int bottom_left, float alpha);
 void   YYGML_draw_set_alpha(float a);
+void   YYGML_draw_set_font(int font);
 void   YYGML_draw_set_colour(int c);
 void   YYGML_draw_rectangle(float x1, float y1, float x2, float y2, bool outline);
 void   YYGML_draw_text_transformed_color(float x, float y, const char *text, float xscale, float yscale,

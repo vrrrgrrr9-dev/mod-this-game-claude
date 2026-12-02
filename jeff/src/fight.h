@@ -26,6 +26,8 @@ float fight_delta(void);                   /* combat.c: global.deltatime (1 a fr
 void online_rules_frame(void);             /* online_rules.c: once a frame - the shared Infinite Mana talk */
 bool shared_mana_now(void);                /* online_rules.c: agreed with the other phone and this tick is past the start */
 void online_rules_gui(CInstance *s);       /* online_rules.c: the notice when it starts */
+bool impossible_poo(void);                 /* impossible.c: the chosen CPU difficulty is Impossible poo */
+double impossible_damage_scale(CInstance *victim);   /* impossible.c: the hit in progress, x1 unless it applies */
 bool instant_powers(CInstance *fighter);   /* combat.c: Instant Powers is on for this fighter (its local player, a local fight) */
 void instant_powers_step(CInstance *fighter, CInstance *controller);   /* combat.c: stock and Creator fighters */
 CInstance *fight_instance(const RValue *value);

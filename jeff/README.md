@@ -1,5 +1,28 @@
 # Jeff, Black Holing Scyther and Grey — new fighters for the WOTU Coco mod
 
+## v26 Impossible poo (CPU difficulty)
+
+- **New CPU difficulty: Impossible poo**, after Very Hard. The difficulty button now goes
+  Easy → Normal → Hard → Very Hard → **Impossible poo** → Easy. On Impossible poo the button
+  says so in pulsing red, and the match setup shows five red marks where Very Hard has four.
+  The choice is saved like the others.
+- **How the CPU plays on Impossible poo.** It still runs the game's own Very Hard brain, then
+  sets its buttons again, using the same buttons a player has. So it works with every fighter:
+  the stock ones, the Creator's, and ours.
+  - It guards the moment you start an attack in reach, or when one of your hitboxes or powers
+    is about to touch it. It does this 9 times out of 10, within a few frames.
+  - It jumps or backs off from attacks that can't be guarded, and from anything once its guard
+    is broken.
+  - It doesn't swing into your attacks. It waits for the gap, then punishes.
+  - It keeps its combos going and ends long ones with its second power.
+  - When you're knocked down it stands over you and hits you as you get up.
+  - It fires its powers at range when you charge, when you're open, or right after your attack.
+  - It charges mana when it's far away and safe.
+- **Damage edge.** Its hits take 35% more HP, and your hits take 30% less from it. This only
+  applies between that CPU and a player on this phone, never below at least 1 damage.
+- Everything else counts as Very Hard: rewards, game modes and so on.
+- Online nothing changes.
+
 ## v25.2 Shared Infinite Mana online
 
 - **Infinite Mana now works online as a shared rule:** when both players have this mod with

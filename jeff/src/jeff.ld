@@ -46,6 +46,9 @@ stock_move_draw_cont_5 = 0x15964e0;
 stock_roster_card_cont = 0x16e486c;
 runner_process_cont = 0xaeb6a8;     /* RunnerJNILib_Process + 4 */
 online_net_cont = 0x14e0bc8;        /* gml_Object_o_control_online_Other_68 + 4 */
+difficulty_click_cont = 0x1704040;  /* gml_Object_o_menu_config_difficulty_Mouse_7 + 4 */
+difficulty_draw_cont = 0x1704560;   /* gml_Object_o_menu_config_difficulty_Draw_0 + 4 */
+ai_veryhard_cont = 0x111c9f4;       /* gml_Script_scr_ai_veryhard + 4 */
 
 PHDRS {
     text PT_LOAD FLAGS(5);
