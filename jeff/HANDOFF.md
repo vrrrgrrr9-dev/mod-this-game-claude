@@ -39,7 +39,12 @@ SHARED rule that needs both phones to run this APK with the switch on (user: "Ok
   F_NetworkSendUDP; VARS async_load socket tick otherplrip otherplrport. hooks.c `user_cheat_choice()`.
 - Tests: emu_test [43] (hook installed; hello packets; no answer -> nothing; game packets still reach the game; leader
   path propose/ack/commit/from T; replayed tick before T; switch-off after agreement; banner; follower path; late
-  proposal refused; no commit -> nothing; switched off -> silent; foreign packet passed on).
+  proposal refused; no commit -> nothing; switched off -> silent; foreign packet passed on) - 710/710 on the shipped
+  build ($S/rb252). tests/fuzz_online.py: random / malformed / truncated / foreign packets, rollback replays, switch
+  flips, matches ending; invariant "the rule only at ticks >= a T the other side proposed, answered or committed";
+  seeds 1-8 clean (seed 3 reaches the rule: 2568 active fighter steps; the others' noise - stray nonces, proposals
+  that contradict the scripted peer - keeps restarting the talk, which is the fail-safe path). NOTE for the fuzzer:
+  pop the scr_plr_step entry stub (HOOKS) or the fighters' steps never reach combat_plr_step.
 
 ## v25.1 (Mana Regen) — BUILT
 User: "Infinite mana worked, make a system that does mana replenishment infinitely".
