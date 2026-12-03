@@ -23,6 +23,8 @@ melee threat; DAMAGE_DEALT 2.0 / DAMAGE_TAKEN 0.5 (was 1.35 / 0.70); refill() on
 keyp_special with a full bar - Jeff picks a K.O. cinematic 2 times in 3), defend_charge +1 every 10 frames up to 7
 (stock +1/40); SKILL_COOLDOWN 30 (was 50), SKILL_WHIM 8% a frame at range (was 4%), finisher after 4 presses (was 6).
 Tests: emu_test [44] updated (guard on the threat's first frame, button reading, guard / mana refill, x2 / x0.5).
+Results on the shipped build ($S/rb261): emu_test 773/773 (attack starts guarded 30/30 on their first frame, presses
+19/20, hitboxes 20/20, shots 20/20, unguardable dodged 18/20); fuzz_impossible seeds 1-3 (3000 frames) clean.
 
 ## v26 (Impossible poo CPU difficulty) — BUILT
 User: "Make emerald bot smarter" -> "I meant make the cpu extremely hard, the name for it is "Impossible poo" and it is
