@@ -23,9 +23,15 @@
  *    guard breaks, waits over a knocked-down fighter to hit it as it gets up, fires its powers at range,
  *    finishes combos with the second power, and charges its mana when it is safe. It uses the same keys a
  *    player has, so it works with every fighter, the stock ones, the Creator's and ours.
- *  - It cheats a little more: its mana comes back by itself (30 a second, Mana Regen's rate - not a bar kept
- *    full: our fighters' CPUs fire their ultimate on any power press with a full bar), and its guard points
- *    (7, one used up by each guarded hit) come back four times as fast as the game's.
+ *  - It cheats a little more: its mana comes back by itself (30 a second, Mana Regen's rate) up to one short of
+ *    a full bar (our fighters' CPUs fire their ultimate on any power press with a full bar; that may happen
+ *    at most every 30 s), and its guard points (7, one used up by each guarded hit) come back four times as
+ *    fast as the game's.
+ *  - It doesn't get stuck: a power that isn't flying (a turret, a minion, a wall) counts only while it
+ *    touches; guarding 40 frames with nothing landing on the guard (a long wind-up that never comes) it
+ *    stops guarding for a while and attacks; it waits at most 45 frames for an attack in front to end; it
+ *    jumps away from an unguardable hit once, not every frame; it doesn't turn back and forth over a fighter
+ *    right above it.
  *  - Its hits take twice the HP and the hits it takes half (combat_subtract asks impossible_damage_scale),
  *    only between a CPU running this brain and a local player.
  * Online nothing changes: no CPU brain, no damage change (the shared rules of online play stay the game's).
@@ -48,8 +54,13 @@ enum {
     CHARGE_FAR = 230, CHARGE_NEAR = 170,
     NEAR_X = 150, LEVEL_Y = 70,            /* nearer than this (and level): the brain also steers */
     WAKE_X = 44,
-    GUARD_PERCENT = 97, GUARD_TAIL = 8, PUNISH_FRAMES = 24, SKILL_COOLDOWN = 30, SKILL_WHIM = 8,
+    GUARD_PERCENT = 97, GUARD_TAIL = 8, PUNISH_FRAMES = 24, SKILL_COOLDOWN = 40, SKILL_WHIM = 6,
     FINISH_PRESSES = 4,
+    GUARD_PATIENCE = 40, IGNORE_FRAMES = 45,   /* guarding this long with nothing landing on the guard: it's no attack */
+    WAIT_PATIENCE = 45,                    /* waiting this long for their attack to end: go in anyway */
+    ULT_COOLDOWN = 1800,                   /* our fighters' CPU ultimate (a power pressed on a full bar): 30 s apart */
+    OBJ_JEFF = 685, OBJ_SCYTHER = 686, OBJ_GREY = 687, OBJ_EMERALD = 690,   /* CPUs with a full-bar ultimate */
+    STILL_MARGIN = 4,                      /* a power that isn't moving counts only when it touches */
     GUARD_MAX = 7, GUARD_REFILL = 10,      /* its guard: +1 every 10 frames (the game's own: every 40) */
     BRAIN_SLOTS = 8, BRAIN_RECENT = 120, SCAN_LIMIT = 256,
 };
@@ -218,6 +229,13 @@ typedef struct {
     int punish;                /* frames left to answer a finished attack */
     int skill_wait;
     int presses;               /* attack presses in this exchange */
+    int guard_quiet;           /* frames guarded in a row with no guard point lost (nothing landing) */
+    double guard_before;       /* its guard points last frame */
+    int ignore;                /* frames it ignores threats (a turret, a wall, a long wind-up that never comes) */
+    int waited;                /* frames spent waiting for their attack to end */
+    int ult_wait;              /* frames before our fighters may use their ultimate again */
+    bool jumped;               /* it already jumped away from this threat */
+    int roll_age;              /* frames since it decided whether to guard this threat */
     bool kicks;                /* this exchange: kicks (action2) instead of punches */
     bool engaged;              /* the attack under way is one of the brain's */
     bool finish;               /* end this string with the second power */
@@ -289,10 +307,14 @@ static void scan_hits(CInstance *mf, CInstance *enemy, int object, int look, Thr
         float hs = (float)fight_builtin(hit, &g_VAR_hspeed), vs = (float)fight_builtin(hit, &g_VAR_vspeed);
         if (!(hs == hs) || hs > 64 || hs < -64) hs = 0;
         if (!(vs == vs) || vs > 64 || vs < -64) vs = 0;
-        for (int f = 0; f <= look; ++f) {
+        /* a power that isn't flying (a turret, a minion, a wall, a tree ...) counts only while it touches */
+        bool still = object != OBJ_MASK_HIT && __builtin_fabsf(hs) + __builtin_fabsf(vs) < 1;
+        int frames = still ? 0 : look;
+        float margin = still ? STILL_MARGIN : HIT_MARGIN;
+        for (int f = 0; f <= frames; ++f) {
             float ox = hs * f, oy = vs * f;
-            if (h.l + ox <= me.r + HIT_MARGIN && h.r + ox >= me.l - HIT_MARGIN &&
-                h.t + oy <= me.b + HIT_MARGIN && h.b + oy >= me.t - HIT_MARGIN) {
+            if (h.l + ox <= me.r + margin && h.r + ox >= me.l - margin &&
+                h.t + oy <= me.b + margin && h.b + oy >= me.t - margin) {
                 t->on = true;
                 if (flag_or_unset(hit, &g_VAR_can_defend) == 0) t->unguardable = true;
                 if (object != OBJ_MASK_HIT) t->shot = true;
@@ -371,6 +393,16 @@ static void think(CInstance *s, Brain *b) {
 
     if (b->skill_wait > 0) --b->skill_wait;
     if (b->punish > 0) --b->punish;
+    if (b->ult_wait > 0) --b->ult_wait;
+    if (guard_left < b->guard_before) b->guard_quiet = 0;          /* a hit landed on its guard: a real attack */
+    b->guard_before = guard_left;
+    /* a power press on a full bar is our fighters' CPU ultimate: not more often than every 30 s */
+    int body = (int)fight_builtin(mf, &g_VAR_object_index);
+    bool ult_body = body == OBJ_JEFF || body == OBJ_SCYTHER || body == OBJ_GREY || body == OBJ_EMERALD;
+    double bar = mana_max > 0 && mana_max < 100 ? mana_max : 100;
+    if (ult_body && mana + 0.001 >= bar && b->ult_wait) power1 = power2 = false;
+    /* no turning back and forth over a fighter right above or below it */
+    if (adx < 6) dir = facing;
     if (b->enemy_attacked && !e_attacking) b->punish = PUNISH_FRAMES;   /* their attack just ended */
     b->enemy_attacked = e_attacking;
     if (!e_hurt && !e_down) b->finish = false;
@@ -389,18 +421,31 @@ static void think(CInstance *s, Brain *b) {
                    flag(e.ctl, &g_VAR_keyp_special);
     bool melee = (e_attacking || e_press) && adx <= THREAT_X && ady <= THREAT_Y && (enemy_facing == -dir || adx < 24);
     bool threat = t.on || melee;
+    if (b->ignore > 0) { --b->ignore; threat = false; }
     bool can_guard = !air && can_move && !attacking && guard_left >= 1;
     if (threat) {
-        if (!b->threat_before)                   /* a new threat: guarded 97 times in 100, at once */
+        if (!b->threat_before) b->jumped = false;
+        /* a new threat: guarded 97 times in 100, at once. A miss is a moment's lapse: 12 frames, then it decides again */
+        if (!b->threat_before || (!b->guard_this && b->roll_age >= 12)) {
             b->guard_this = brain_rand(b) % 100 < GUARD_PERCENT;
+            b->roll_age = 0;
+        }
+        ++b->roll_age;
         b->threat_before = true;
         if (b->guard_this && !attacking) {
             if (t.unguardable || guard_left < 1) {
-                toward(&k, -dir);                                 /* back off; jump what flies at it */
-                k.up = !air && (t.shot || t.unguardable);
+                toward(&k, -dir);                                 /* back off; jump what flies at it, once */
+                k.up = !air && !b->jumped && (t.shot || t.unguardable);
+                if (k.up) b->jumped = true;
                 goto done;
             }
             if (can_guard) {
+                /* guarding on and on with nothing landing (a turret or wall by it, a long wind-up): not an
+                   attack after all - it stops guarding for a while and goes in */
+                if (++b->guard_quiet >= GUARD_PATIENCE) {
+                    b->guard_quiet = 0; b->guard_tail = 0; b->ignore = IGNORE_FRAMES;
+                    goto think_on;
+                }
                 k.defend = true;
                 b->guard_tail = GUARD_TAIL;
                 goto done;
@@ -409,12 +454,14 @@ static void think(CInstance *s, Brain *b) {
     } else {
         b->threat_before = false;
         if (!e_attacking) b->guard_tail = 0;     /* their string is over */
+        if (!b->guard_tail) b->guard_quiet = 0;
         if (b->guard_tail > 0) {                 /* between the hits of a string */
             --b->guard_tail;
             if (can_guard) { k.defend = true; goto done; }
         }
     }
 
+think_on:
     if (attacking) {                             /* keep the string going */
         if (b->engaged && adx <= MELEE_X + 24 && ady <= MELEE_Y) {
             if (b->kicks) k.action2 = true; else k.action1 = true;
@@ -472,7 +519,11 @@ static void think(CInstance *s, Brain *b) {
     }
 
     /* 5. its attack is still out in front: wait for the gap, then go in */
-    if (e_attacking && !b->punish && adx <= THREAT_X + 60 && ady <= THREAT_Y) goto done;
+    if (e_attacking && !b->punish && adx <= THREAT_X + 60 && ady <= THREAT_Y && b->waited < WAIT_PATIENCE) {
+        ++b->waited;
+        goto done;
+    }
+    if (!e_attacking) b->waited = 0;
 
     /* 6. go to it: near, straight at it (to wake-up range over a knocked-down one); far, the stock way */
     if (e_down && adx <= WAKE_X + 10) goto done;
@@ -482,6 +533,7 @@ static void think(CInstance *s, Brain *b) {
     if (!k.left && !k.right) toward(&k, dir);
 
 done:
+    if (k.special && ult_body && mana + 0.001 >= bar) b->ult_wait = ULT_COOLDOWN;
     b->keys = k;
     b->chose = true;
     write_keys(s, &k);
@@ -491,8 +543,9 @@ done:
 static void refill(CInstance *s, Brain *b) {
     float dt = fight_delta();
     double mana = fight_get(s, &g_VAR_plr_energy), mana_max = fight_get(s, &g_VAR_plr_maxenergy);
-    if (mana_max > 0 && mana_max < 1e9 && mana == mana && mana < mana_max && mana > -1e9)
-        fight_set(s, &g_VAR_plr_energy, mana + MANA_REFILL * dt < mana_max ? mana + MANA_REFILL * dt : mana_max);
+    double top = (mana_max < 100 ? mana_max : 100) - 1;      /* one short of a full bar: no free ultimates */
+    if (mana_max > 0 && mana_max < 1e9 && mana == mana && mana < top && mana > -1e9)
+        fight_set(s, &g_VAR_plr_energy, mana + MANA_REFILL * dt < top ? mana + MANA_REFILL * dt : top);
     double guard = fight_get(s, &g_VAR_defend_charge);
     if (!(guard == guard) || guard >= GUARD_MAX || guard < -1e9) { b->guard_clock = 0; return; }
     b->guard_clock += dt;

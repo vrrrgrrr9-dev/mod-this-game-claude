@@ -1,5 +1,27 @@
 # Jeff, Black Holing Scyther and Grey — new fighters for the WOTU Coco mod
 
+## v26.2 Impossible poo bug fixes
+
+The CPU on Impossible poo could get stuck or go haywire in real fights. Fixed:
+- **Stuck guarding for ever.** Long-lived powers near it (turrets, minions, wind and fire
+  walls, trees, spell circles) and long wind-ups that never came made it guard and never
+  attack. Now a power that isn't flying only counts while it touches. If it guards for 40 frames
+  (2/3 s) with nothing landing on its guard, it stops guarding and attacks. Real strings,
+  whose hits keep landing on its guard, are still guarded all the way.
+- **Ultimate spam.** Since v26.1 its mana refilled to a full bar, and our fighters' CPUs (Jeff,
+  Scyther, Grey, Emerald) fire their ultimate on any power press with a full bar.
+  For Jeff that meant a K.O. cinematic every few seconds. The refill now stops one short of a
+  full bar, and their ultimate can come at most every 30 seconds.
+- **Bunny hopping.** It jumped away from unguardable hits every frame. Now it backs off and
+  jumps once.
+- **Twitching** left and right when you're right above or below it. Now it just attacks.
+- A missed guard is now a short lapse (12 frames), not a whole string left unguarded.
+- It no longer waits for ever in front of an attack that never ends (at most 3/4 s).
+- Powers a little less often: every 2/3 s at most (was 1/2 s).
+
+All of v26.1's difficulty stays: 97% guard with no delay, button reading, double damage dealt and
+half taken, fast guard and mana refill.
+
 ## v26.1 Impossible poo: way harder
 
 - **It guards 97 times in 100 instead of 9 in 10, with no reaction delay.** It also reads your

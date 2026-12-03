@@ -13,7 +13,25 @@ Scratch root: `S=/tmp/claude-0/-home-user-mod-this-game-claude/51a3ce15-244d-502
 - Replay renderer (rasterizes real draw calls to PNGs): `$S/tools2/replay.py ... <scenario>`
   scenarios: `grey`, `grey2`, `grey3`, `combos`, `moves`, `void`.
 - Run python art/move scripts WITHOUT `-I` (they import sibling modules): `$S/venv/bin/python art/grey/moves.py <out.h>`.
-- Deliverables go in `$S/deliver`. Last shipped: `WOTU_COCO69_v26.1_Impossible_Poo_Harder.apk` (built in `$S/rb261`).
+- Deliverables go in `$S/deliver`. Last shipped: `WOTU_COCO69_v26.2_Impossible_Poo_Fixes.apk` (built in `$S/rb262`).
+
+## v26.2 (Impossible poo bug fixes) — BUILT
+User: "The new difficulty is severely bugged" (no details; before that "Add gojo and his strongest abilities" - declined
+as a copyrighted character, offered an original fighter; the user then pointed at the difficulty). No Gojo in the game
+data. Found by review (not reproducible in the emulator, which has no real fights):
+- 121 objects descend from o_parent_special (428), many long-lived (turrets o_plr_custom_special_29, minions, Arashi's
+  windwall, Dracula's firewall, trees, spell circles, Dakar minions): any of the enemy's near the CPU was a permanent
+  threat -> permanent guard. Now: a 428 descendant with |hspeed|+|vspeed| < 1 counts only while touching (margin 4,
+  no lookahead); GUARD_PATIENCE 40 frames guarding with no guard point lost (defend_charge never dropped) -> ignore
+  threats IGNORE_FRAMES 45 (tail cleared) - also covers long wind-ups (charging skills: is_attacking for 40+ frames).
+- v26.1's mana refill filled the bar; jeff/scyther/grey/emerald CPUs (not the zombies) start their ultimate on any
+  keyp_special with a full bar (cpu_wants_special; Jeff: 2/3 K.O. cinematics). Refill now stops at min(max,100)-1;
+  objects 685/686/687/690 on a full bar: no power presses while ult_wait (ULT_COOLDOWN 1800 frames, set when it presses one).
+- Evade jumped every frame (bunny hop): once per threat episode (jumped). adx < 6: dir = facing (no flip-flop turning).
+  A failed guard roll is re-rolled after 12 frames. Waiting in front of a long attack: WAIT_PATIENCE 45 frames.
+  SKILL_COOLDOWN 40, SKILL_WHIM 6%.
+- Real-game scale (SPRT): fighters 64x64, origin (32, 64), bbox x 20..43, y 16..63 (24 px wide, 48 tall); s_mask_hit_32
+  hitboxes ~28 px in front -> reach to an enemy centre ~56 px: MELEE_X 56 / THREAT_X 92 hold.
 
 ## v26.1 (Impossible poo, way harder) — BUILT
 User: "Make it way harder". impossible.c: GUARD_PERCENT 97 (was 90) and no reaction delay (was 0-2 frames for

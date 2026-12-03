@@ -3784,8 +3784,8 @@ check(g10 == 4 and C2.get('defend_charge') == 7, f'its guard points come back ev
 reset_fight(dx=300); C2.set('plr_energy', 10.0)
 ai(20)
 check(C2.get('plr_energy') == 20, f'its mana comes back by itself, 30 a second ({C2.get("plr_energy")})')
-C2.set('plr_energy', 99.9); ai(2)
-check(C2.get('plr_energy') == 100, 'up to a full bar, no further')
+C2.set('plr_energy', 98.9); ai(2)
+check(C2.get('plr_energy') == 99, f'up to one short of a full bar, no further ({C2.get("plr_energy")})')
 reset_fight(dx=40, hf_face=1); ai(3); H2.set('is_attacking', 1)
 check(not any(ai()['defend'] for _ in range(4)), 'an attack facing the other way is no threat')
 reset_fight(dx=300); ai(3); H2.set('is_attacking', 1)
@@ -3838,7 +3838,52 @@ reset_fight(dx=300); ai(2)
 shot = new_inst(4281); shot.set('obj_parent', H2.id); shot.set('x', 450); shot.set('y', 240); shot.set('hspeed', 10)
 check(ai()['defend'] == 0, 'one flying away is not')
 del insts[shot.id]; del by_ptr[shot.ptr]
+# it doesn't get stuck guarding: a power that isn't flying counts only while it touches, and guarding on and on
+# with nothing landing on the guard it stops and attacks
+reset_fight(); ai(2)
+wall = new_inst(4281); wall.set('obj_parent', H2.id); wall.set('x', 330); wall.set('y', 250); wall.set('hspeed', 0)
+check(not any(ai()['defend'] for _ in range(10)), 'a turret / wall of theirs that is near but not touching: no threat')
+wall.set('x', 305)
+run_, longest, swung = 0, 0, 0
+for _ in range(100):
+    k = ai()
+    run_ = run_ + 1 if k['defend'] else 0; longest = max(longest, run_)
+    swung += k['keyp_action1'] or k['keyp_action2']
+check(longest <= 40 and swung > 0, f'one touching it for ever: it guards at most 40 frames ({longest}), then fights ({swung} presses)')
+del insts[wall.id]; del by_ptr[wall.ptr]
+reset_fight(); ai(2); H2.set('is_attacking', 1)
+run_, longest, swung = 0, 0, 0
+for _ in range(100):
+    k = ai()
+    run_ = run_ + 1 if k['defend'] else 0; longest = max(longest, run_)
+    swung += k['keyp_action1'] or k['keyp_action2']
+check(longest <= 40 and swung > 0, f'a long wind-up in reach that never lands: guarded {longest} frames, then punished ({swung} presses)')
+reset_fight(); ai(2); H2.set('is_attacking', 1)
+held = 0
+for f in range(100):
+    if f % 12 == 11: C2.set('defend_charge', C2.get('defend_charge') - 1)   # a blocked hit costs a guard point
+    held += ai()['defend']
+check(held >= 85, f'a real string (hits landing on the guard): guarded throughout ({held}/100)')
+reset_fight(); ai(2)
+hb = new_inst(224); hb.set('obj_parent', H2.id); hb.set('x', 318); hb.set('y', 250); hb.set('can_defend', 0)
+k = [ai() for _ in range(6)]
+del insts[hb.id]; del by_ptr[hb.ptr]
+check(sum(x['up'] for x in k) <= 1 and sum(x['left'] for x in k) >= 4, 'from an unguardable hit it backs off, and jumps once, not every frame')
+reset_fight(dx=3, cf_face=-1); ai(2)
+k = [ai() for _ in range(4)]
+check(not any(x['right'] for x in k) and any(x['keyp_action1'] or x['keyp_action2'] for x in k),
+      'right on top of it: no turning back and forth, it just attacks')
 HOOKS[BASE + ENG['F_InstanceNumber']] = plain_inum; HOOKS[BASE + ENG['F_InstanceFind']] = plain_ifind
+# our fighters' CPUs fire their ultimate on a power press with a full bar: at most every 30 s
+CF.set('object_index', 685)
+reset_fight(dx=200); H2.set('is_charging', 1)
+specials = sum(ai()['keyp_special'] for _ in range(300))
+check(specials == 1, f'Jeff (and the others) as the CPU, a full bar: one ultimate, then none for 30 s ({specials} in 5 s)')
+C2.set('plr_energy', 70.0)
+check(sum(ai()['keyp_special'] for _ in range(60)) >= 1, 'with less than a full bar its ordinary powers go on')
+CF.set('object_index', 523)
+reset_fight(dx=200); H2.set('is_charging', 1)
+check(sum(ai()['keyp_special'] for _ in range(300)) >= 5, 'a stock fighter on a full bar: powers as usual')
 # offence
 reset_fight(); ai(2); H2.set('is_hurt', 1)
 k = ai()
