@@ -32,6 +32,10 @@ data. Found by review (not reproducible in the emulator, which has no real fight
   SKILL_COOLDOWN 40, SKILL_WHIM 6%.
 - Real-game scale (SPRT): fighters 64x64, origin (32, 64), bbox x 20..43, y 16..63 (24 px wide, 48 tall); s_mask_hit_32
   hitboxes ~28 px in front -> reach to an enemy centre ~56 px: MELEE_X 56 / THREAT_X 92 hold.
+- Results on the shipped build ($S/rb262): emu_test 782/782 (still turret: no threat when not touching; one touching:
+  guard <= 40 frames then fights; wind-up that never lands: guarded 39 frames then punished; real string guarded
+  100/100; one jump; no turning on top; Jeff CPU on a full bar: 1 ultimate in 5 s); fuzz_impossible seeds 1-3 clean.
+  NOTE for tests: object_index is read natively from the instance (emu: ptr + 0xb8), not from a variable slot.
 
 ## v26.1 (Impossible poo, way harder) — BUILT
 User: "Make it way harder". impossible.c: GUARD_PERCENT 97 (was 90) and no reaction delay (was 0-2 frames for

@@ -3875,13 +3875,13 @@ check(not any(x['right'] for x in k) and any(x['keyp_action1'] or x['keyp_action
       'right on top of it: no turning back and forth, it just attacks')
 HOOKS[BASE + ENG['F_InstanceNumber']] = plain_inum; HOOKS[BASE + ENG['F_InstanceFind']] = plain_ifind
 # our fighters' CPUs fire their ultimate on a power press with a full bar: at most every 30 s
-CF.set('object_index', 685)
+uc.mem_write(CF.ptr + 0xb8, struct.pack('<i', 685))            # (object_index is read from the instance itself)
 reset_fight(dx=200); H2.set('is_charging', 1)
 specials = sum(ai()['keyp_special'] for _ in range(300))
 check(specials == 1, f'Jeff (and the others) as the CPU, a full bar: one ultimate, then none for 30 s ({specials} in 5 s)')
 C2.set('plr_energy', 70.0)
 check(sum(ai()['keyp_special'] for _ in range(60)) >= 1, 'with less than a full bar its ordinary powers go on')
-CF.set('object_index', 523)
+uc.mem_write(CF.ptr + 0xb8, struct.pack('<i', 523))
 reset_fight(dx=200); H2.set('is_charging', 1)
 check(sum(ai()['keyp_special'] for _ in range(300)) >= 5, 'a stock fighter on a full bar: powers as usual')
 # offence
