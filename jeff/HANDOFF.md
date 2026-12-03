@@ -51,6 +51,11 @@ after "extremely hard" level" -> "I meant very hard difficulty". So: a 5th CPU d
   edge and its lapse). tests/fuzz_impossible.py (random controllers/fighters/hitboxes/shots, deletions, NaN/huge values,
   online/difficulty flips, clicks/draws; invariants: keys 0/1, never left+right or guard+attack from the brain, stock
   keys online / below Impossible poo, damage unchanged where the edge does not apply, scaled within range).
+- Results on the shipped build ($S/rb26c): emu_test 768/768 ([44]: attack starts guarded 26/30 within 3 frames, hitboxes
+  18/20 on the first frame, shots 18/20, unguardable dodged 19/20); fuzz_impossible seeds 1-7 clean (3000 frames each
+  for 2-6, 500-2600 frames a run where the brain changed the keys); fuzz_emerald 5, fuzz_online 3, tools2/fuzz25 7 clean.
+  NOTE: in a backgrounded `( ... ) & ( ... ) &` line, set S inside each subshell (or export it) - a plain `S=... &&`
+  before the first `&` only reaches the first job.
 
 ## v25.2 (shared Infinite Mana online) — BUILT
 User asked again for infinite mana online ("Keep it fully online", they meet random players). One-sided: declined
