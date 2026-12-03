@@ -17,13 +17,16 @@
  *  - The CPU. scr_ai_veryhard (0x111c9f0) runs for each CPU fighter's controller every step and writes its
  *    keys (key_left .. key_charge, keyp_action1 / keyp_action2 / keyp_special) with a lot of random choice in
  *    between. With Impossible poo on (and not online), the stock script still runs, then the brain below sets
- *    the keys again: it guards the moment the other fighter starts an attack in reach or a hitbox or
- *    projectile of theirs is about to touch it (9 times out of 10), jumps or backs off from what cannot be
- *    guarded, answers a finished attack with its own, hits fighters that are hurt or guarding until the guard
- *    breaks, waits over a knocked-down fighter to hit it as it gets up, fires its powers at range, finishes
- *    combos with the second power, and charges its mana when it is safe. It uses the same keys a player has,
- *    so it works with every fighter, the stock ones, the Creator's and ours.
- *  - Its hits take 35% more HP and the hits it takes 30% less (combat_subtract asks impossible_damage_scale),
+ *    the keys again: it guards (97 times in 100, at once) the moment the other fighter presses an attack
+ *    in reach, or a hitbox or projectile of theirs is about to touch it, jumps or backs off from what cannot
+ *    be guarded, answers a finished attack with its own, hits fighters that are hurt or guarding until the
+ *    guard breaks, waits over a knocked-down fighter to hit it as it gets up, fires its powers at range,
+ *    finishes combos with the second power, and charges its mana when it is safe. It uses the same keys a
+ *    player has, so it works with every fighter, the stock ones, the Creator's and ours.
+ *  - It cheats a little more: its mana comes back by itself (30 a second, Mana Regen's rate - not a bar kept
+ *    full: our fighters' CPUs fire their ultimate on any power press with a full bar), and its guard points
+ *    (7, one used up by each guarded hit) come back four times as fast as the game's.
+ *  - Its hits take twice the HP and the hits it takes half (combat_subtract asks impossible_damage_scale),
  *    only between a CPU running this brain and a local player.
  * Online nothing changes: no CPU brain, no damage change (the shared rules of online play stay the game's).
  */
@@ -45,11 +48,14 @@ enum {
     CHARGE_FAR = 230, CHARGE_NEAR = 170,
     NEAR_X = 150, LEVEL_Y = 70,            /* nearer than this (and level): the brain also steers */
     WAKE_X = 44,
-    GUARD_PERCENT = 90, GUARD_TAIL = 8, PUNISH_FRAMES = 24, SKILL_COOLDOWN = 50,
+    GUARD_PERCENT = 97, GUARD_TAIL = 8, PUNISH_FRAMES = 24, SKILL_COOLDOWN = 30, SKILL_WHIM = 8,
+    FINISH_PRESSES = 4,
+    GUARD_MAX = 7, GUARD_REFILL = 10,      /* its guard: +1 every 10 frames (the game's own: every 40) */
     BRAIN_SLOTS = 8, BRAIN_RECENT = 120, SCAN_LIMIT = 256,
 };
-#define DAMAGE_DEALT 1.35
-#define DAMAGE_TAKEN 0.70
+#define DAMAGE_DEALT 2.0
+#define DAMAGE_TAKEN 0.5
+#define MANA_REFILL 0.5                    /* a frame (x global.deltatime): 30 a second, Mana Regen's rate */
 #define LABEL "Impossible poo"
 #define LABEL_BOTS "Bots: Impossible poo"
 #define POO_FILE "impossible_poo.txt"
@@ -207,7 +213,7 @@ typedef struct {
     bool chose;                /* it chose keys this frame (else the stock ones stay) */
     int guard_tail;            /* frames it keeps guarding after the threat */
     bool threat_before, guard_this;
-    int react;                 /* frames before it reacts to this threat */
+    float guard_clock;         /* frames towards its next point of guard */
     bool enemy_attacked;       /* the other fighter was attacking last frame */
     int punish;                /* frames left to answer a finished attack */
     int skill_wait;
@@ -378,17 +384,17 @@ static void think(CInstance *s, Brain *b) {
     Threat t = {0};
     scan_hits(mf, e.ctl, OBJ_MASK_HIT, HIT_LOOK, &t);
     scan_hits(mf, e.ctl, OBJ_PARENT_SKILL, SHOT_LOOK, &t);
-    bool melee = e_attacking && adx <= THREAT_X && ady <= THREAT_Y && (enemy_facing == -dir || adx < 24);
+    /* it reads the buttons: an attack or power pressed in reach is guarded before it even starts */
+    bool e_press = flag(e.ctl, &g_VAR_keyp_action1) || flag(e.ctl, &g_VAR_keyp_action2) ||
+                   flag(e.ctl, &g_VAR_keyp_special);
+    bool melee = (e_attacking || e_press) && adx <= THREAT_X && ady <= THREAT_Y && (enemy_facing == -dir || adx < 24);
     bool threat = t.on || melee;
     bool can_guard = !air && can_move && !attacking && guard_left >= 1;
     if (threat) {
-        if (!b->threat_before) {                 /* a new threat: guarded 9 times out of 10 */
+        if (!b->threat_before)                   /* a new threat: guarded 97 times in 100, at once */
             b->guard_this = brain_rand(b) % 100 < GUARD_PERCENT;
-            b->react = t.on ? 0 : (int)(brain_rand(b) % 3);
-        }
         b->threat_before = true;
         if (b->guard_this && !attacking) {
-            if (b->react > 0) { --b->react; goto done; }          /* a beat before it reacts */
             if (t.unguardable || guard_left < 1) {
                 toward(&k, -dir);                                 /* back off; jump what flies at it */
                 k.up = !air && (t.shot || t.unguardable);
@@ -412,7 +418,7 @@ static void think(CInstance *s, Brain *b) {
     if (attacking) {                             /* keep the string going */
         if (b->engaged && adx <= MELEE_X + 24 && ady <= MELEE_Y) {
             if (b->kicks) k.action2 = true; else k.action1 = true;
-            if (++b->presses >= 6 && power2 && (e_hurt || e_down)) b->finish = true;
+            if (++b->presses >= FINISH_PRESSES && power2 && (e_hurt || e_down)) b->finish = true;
         }
         goto done;
     }
@@ -448,7 +454,7 @@ static void think(CInstance *s, Brain *b) {
 
     /* 3. at range: a power (at a charging or open fighter, or into the gap after its attack) */
     if (adx >= SKILL_MIN && adx <= SKILL_MAX && ady <= SKILL_Y && !b->skill_wait && !e_guard && !e_down &&
-        (power1 || power2) && (e_charging || b->punish || e_hurt || brain_rand(b) % 100 < 4)) {
+        (power1 || power2) && (e_charging || b->punish || e_hurt || brain_rand(b) % 100 < SKILL_WHIM)) {
         if (facing != dir) { toward(&k, dir); goto done; }
         k.special = true;
         k.down = power2 && (!power1 || mana >= cost1 + cost2);   /* the second power when there is plenty */
@@ -481,6 +487,22 @@ done:
     write_keys(s, &k);
 }
 
+/* its mana comes back by itself (30 a second) and its guard four times as fast as the game's */
+static void refill(CInstance *s, Brain *b) {
+    float dt = fight_delta();
+    double mana = fight_get(s, &g_VAR_plr_energy), mana_max = fight_get(s, &g_VAR_plr_maxenergy);
+    if (mana_max > 0 && mana_max < 1e9 && mana == mana && mana < mana_max && mana > -1e9)
+        fight_set(s, &g_VAR_plr_energy, mana + MANA_REFILL * dt < mana_max ? mana + MANA_REFILL * dt : mana_max);
+    double guard = fight_get(s, &g_VAR_defend_charge);
+    if (!(guard == guard) || guard >= GUARD_MAX || guard < -1e9) { b->guard_clock = 0; return; }
+    b->guard_clock += dt;
+    if (b->guard_clock >= GUARD_REFILL) {
+        b->guard_clock = 0;
+        double next = (double)(long long)guard + 1;
+        fight_set(s, &g_VAR_defend_charge, next < GUARD_MAX ? next : GUARD_MAX);
+    }
+}
+
 static bool brain_allowed(CInstance *s) {
     return s && impossible_poo() && fight_local_active() && fight_get(s, &g_VAR_plr_controller) == ROLE_CPU &&
            !flag(s, &g_VAR_is_dead);
@@ -496,6 +518,7 @@ RValue *ai_veryhard(CInstance *s, CInstance *o, RValue *ret, int count, RValue *
         return result;
     }
     b->frame = g_mod_frames;
+    refill(s, b);
     think(s, b);
     return result;
 }

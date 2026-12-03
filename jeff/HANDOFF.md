@@ -13,7 +13,16 @@ Scratch root: `S=/tmp/claude-0/-home-user-mod-this-game-claude/51a3ce15-244d-502
 - Replay renderer (rasterizes real draw calls to PNGs): `$S/tools2/replay.py ... <scenario>`
   scenarios: `grey`, `grey2`, `grey3`, `combos`, `moves`, `void`.
 - Run python art/move scripts WITHOUT `-I` (they import sibling modules): `$S/venv/bin/python art/grey/moves.py <out.h>`.
-- Deliverables go in `$S/deliver`. Last shipped: `WOTU_COCO69_v26_Impossible_Poo.apk` (built in `$S/rb26c`).
+- Deliverables go in `$S/deliver`. Last shipped: `WOTU_COCO69_v26.1_Impossible_Poo_Harder.apk` (built in `$S/rb261`).
+
+## v26.1 (Impossible poo, way harder) — BUILT
+User: "Make it way harder". impossible.c: GUARD_PERCENT 97 (was 90) and no reaction delay (was 0-2 frames for
+melee starts); input reading: the enemy controller's keyp_action1/2/special in reach (92x60, facing) count as a
+melee threat; DAMAGE_DEALT 2.0 / DAMAGE_TAKEN 0.5 (was 1.35 / 0.70); refill() once a frame before think(): plr_energy
++0.5 x deltatime up to plr_maxenergy (NOT kept full: jeff/scyther/grey/emerald CPUs start their ultimate on any
+keyp_special with a full bar - Jeff picks a K.O. cinematic 2 times in 3), defend_charge +1 every 10 frames up to 7
+(stock +1/40); SKILL_COOLDOWN 30 (was 50), SKILL_WHIM 8% a frame at range (was 4%), finisher after 4 presses (was 6).
+Tests: emu_test [44] updated (guard on the threat's first frame, button reading, guard / mana refill, x2 / x0.5).
 
 ## v26 (Impossible poo CPU difficulty) — BUILT
 User: "Make emerald bot smarter" -> "I meant make the cpu extremely hard, the name for it is "Impossible poo" and it is

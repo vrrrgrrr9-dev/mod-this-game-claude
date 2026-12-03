@@ -1,5 +1,20 @@
 # Jeff, Black Holing Scyther and Grey — new fighters for the WOTU Coco mod
 
+## v26.1 Impossible poo: way harder
+
+- **It guards 97 times in 100 instead of 9 in 10, with no reaction delay.** It also reads your
+  buttons: an attack or power you press in reach is guarded on that same frame, before your
+  attack even starts.
+- **Damage edge doubled:** its hits now take **twice** the HP, and your hits on it take **half**
+  (was +35% / -30%).
+- **Its guard comes back four times as fast.** It has 7 guard points, and each guarded hit uses
+  one. They now return every 10 frames instead of every 40, so breaking its guard takes a fast,
+  long string.
+- **Its mana refills by itself**, 30 a second (Mana Regen's speed), and it uses its powers
+  more often. Its bar isn't kept permanently full, because our fighters' CPUs fire their ultimate
+  on any power press with a full bar.
+- It ends combos with its second power after 4 hits instead of 6.
+
 ## v26 Impossible poo (CPU difficulty)
 
 - **New CPU difficulty: Impossible poo**, after Very Hard. The difficulty button now goes

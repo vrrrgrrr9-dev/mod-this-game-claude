@@ -167,7 +167,7 @@ for frame in range(int(FRAMES)):
         run('impact_hit_end')
         insts.pop(hb.id, None); by_ptr.pop(hb.ptr, None)
         if sub_seen and (online or not poo_on) and sub_seen[0] != dmg: bad.append(('DAMAGE_CHANGED', frame, dmg, sub_seen))
-        if sub_seen and dmg > 0 and not (sub_seen[0] >= 1 and sub_seen[0] <= dmg * 1.35 + 0.5):
+        if sub_seen and dmg > 0 and not (sub_seen[0] >= 1 and sub_seen[0] <= dmg * 2 + 0.5):
             bad.append(('DAMAGE_OUT_OF_RANGE', frame, dmg, sub_seen))
     if rng.random() < 0.01:
         run(0x170403c, btn.ptr, btn.ptr)

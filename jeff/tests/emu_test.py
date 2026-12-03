@@ -3736,6 +3736,7 @@ def reset_fight(dx=40, cf_face=1, hf_face=-1):
         for k in ('is_onair', 'is_attacking', 'is_hurt', 'is_fallen', 'is_defending', 'is_charging'): c.set(k, 0)
         c.set('can_move', 1)
     C2.set('plr_energy', 100.0); C2.set('defend_charge', 7.0)
+    for k in ('keyp_action1', 'keyp_action2', 'keyp_special'): H2.set(k, 0)
     CF.set('x', 300); CF.set('y', 250); HF.set('x', 300 + dx); HF.set('y', 250)
     CF.set('image_xscale', cf_face); HF.set('image_xscale', hf_face)
 def ai(frames=1, new_frame=True):
@@ -3750,7 +3751,7 @@ check(('stock_ai', C2.id) in calls and k['right'] == 1 and k['keyp_action1'] == 
       'Very Hard and below: the stock script alone')
 glob.set('custom_difficulty', 4.0)
 check(call('impossible_poo') == 1, '(Impossible poo on)')
-# an attack starting in reach is guarded, 9 times out of 10, within 3 frames, and never answered with a hit
+# an attack starting in reach is guarded, 97 times in 100, at once, and never answered with a hit
 guarded, late, swung = 0, 0, 0
 for ep in range(30):
     reset_fight(); ai(3)
@@ -3760,13 +3761,31 @@ for ep in range(30):
         k = ai()
         swing = swing or k['keyp_action1'] or k['keyp_action2'] or k['keyp_special']
         if k['defend']:
-            guarded += 1; late += f >= 3; swung += swing; break
-check(guarded >= 24 and late == 0, f'an attack starting in reach: guarded {guarded}/30, all within 3 frames')
+            guarded += 1; late += f >= 1; swung += swing; break
+check(guarded >= 27 and late == 0, f'an attack starting in reach: guarded {guarded}/30, all on its first frame')
 check(swung == 0, 'and while it comes it never swings into it')
 reset_fight(); ai(3); H2.set('is_attacking', 1)
 k = [ai() for _ in range(4)]
 H2.set('is_attacking', 0)
 check(not ai()['defend'], 'their string over: it stops guarding')
+read = 0
+for ep in range(20):                                   # it reads the buttons: guarded before the attack starts
+    reset_fight(); ai(3)
+    H2.set(('keyp_action1', 'keyp_action2', 'keyp_special')[ep % 3], 1)
+    read += ai()['defend'] == 1
+check(read >= 18, f'an attack or power PRESSED in reach: guarded on that frame {read}/20')
+reset_fight(dx=300); ai(3); H2.set('keyp_special', 1)
+check(ai()['defend'] == 0, 'a power pressed far away is not (its shot is, once it flies)')
+reset_fight(); C2.set('defend_charge', 3.0)
+ai(10)
+g10 = C2.get('defend_charge')
+ai(40)
+check(g10 == 4 and C2.get('defend_charge') == 7, f'its guard points come back every 10 frames, up to 7 ({g10}, {C2.get("defend_charge")})')
+reset_fight(dx=300); C2.set('plr_energy', 10.0)
+ai(20)
+check(C2.get('plr_energy') == 20, f'its mana comes back by itself, 30 a second ({C2.get("plr_energy")})')
+C2.set('plr_energy', 99.9); ai(2)
+check(C2.get('plr_energy') == 100, 'up to a full bar, no further')
 reset_fight(dx=40, hf_face=1); ai(3); H2.set('is_attacking', 1)
 check(not any(ai()['defend'] for _ in range(4)), 'an attack facing the other way is no threat')
 reset_fight(dx=300); ai(3); H2.set('is_attacking', 1)
@@ -3778,7 +3797,7 @@ for ep in range(20):
     hb = new_inst(224); hb.set('obj_parent', H2.id); hb.set('x', 318); hb.set('y', 250); hb.set('can_defend', 1)
     k = ai(); first += k['defend'] == 1
     del insts[hb.id]; del by_ptr[hb.ptr]
-check(first >= 15, f'a hitbox of theirs touching: guarded on the first frame {first}/20')
+check(first >= 17, f'a hitbox of theirs touching: guarded on the first frame {first}/20')
 reset_fight(); ai(2)
 hb = new_inst(224); hb.set('obj_parent', CF.id); hb.set('x', 318); hb.set('y', 250)
 check(ai()['defend'] == 0, 'its own hitboxes are not threats')
@@ -3790,7 +3809,7 @@ for ep in range(20):
     hb = new_inst(224); hb.set('obj_parent', H2.id); hb.set('x', 318); hb.set('y', 250); hb.set('can_defend', 0)
     k = ai(); blocked += k['defend'] == 1; dodged += k['left'] == 1 and k['up'] == 1
     del insts[hb.id]; del by_ptr[hb.ptr]
-check(blocked == 0 and dodged >= 15, f'an unguardable hitbox: never guarded, backed off and jumped {dodged}/20')
+check(blocked == 0 and dodged >= 17, f'an unguardable hitbox: never guarded, backed off and jumped {dodged}/20')
 reset_fight(); ai(2); C2.set('defend_charge', 0.0)
 hb = new_inst(224); hb.set('obj_parent', H2.id); hb.set('x', 318); hb.set('y', 250); hb.set('can_defend', 1)
 k = ai()
@@ -3814,7 +3833,7 @@ for ep in range(20):
     shot = new_inst(4281); shot.set('obj_parent', H2.id); shot.set('x', 450); shot.set('y', 240); shot.set('hspeed', -10)
     k = ai(); seen += k['defend'] == 1
     del insts[shot.id]; del by_ptr[shot.ptr]
-check(seen >= 15, f'a power flying at it: guarded {seen}/20')
+check(seen >= 17, f'a power flying at it: guarded {seen}/20')
 reset_fight(dx=300); ai(2)
 shot = new_inst(4281); shot.set('obj_parent', H2.id); shot.set('x', 450); shot.set('y', 240); shot.set('hspeed', 10)
 check(ai()['defend'] == 0, 'one flying away is not')
@@ -3879,9 +3898,9 @@ def hit_by(owner, victim_ctl, victim_fighter, dmg=20, hp=900):
     call('impact_hit_end')
     del insts[hb.id]; del by_ptr[hb.ptr]
     return rv_read(hp_slot)[1]
-check(hit_by(C2, H2, HF) == 873, 'its hits take 35% more (20 -> 27)')
-check(hit_by(H2, C2, CF) == 886, 'the player\'s hits on it take 30% less (20 -> 14)')
-check(hit_by(C2, H2, HF, dmg=1) == 899 and hit_by(H2, C2, CF, dmg=1) == 899, 'never less than 1')
+check(hit_by(C2, H2, HF) == 860, 'its hits take twice the HP (20 -> 40)')
+check(hit_by(H2, C2, CF) == 890, 'the player\'s hits on it take half (20 -> 10)')
+check(hit_by(C2, H2, HF, dmg=1) == 898 and hit_by(H2, C2, CF, dmg=1) == 899, 'never less than 1')
 check(hit_by(cpu, H2, HF) == 880, 'a CPU that is not running the brain: no change')
 glob.set('custom_difficulty', 3.0)
 check(hit_by(C2, H2, HF) == 880, 'Very Hard and below: no change')
